@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="S3 Codier">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>S3 Codier</title>
+<style>
+:root{--red:#f50537;--bg:#000;--card:#111114;--card2:#18181c;--line:#26262b;--text:#f2f2f4;--dim:#8a8a92;--dim2:#55555c;--ok:#3ad16b;--warn:#ffb000;--chg:#4da3ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom));min-height:100vh;overscroll-behavior:none}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 10px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.08em;font-size:15px}
+.slant{display:inline-block;width:18px;height:11px;background:var(--red);transform:skewX(-28deg)}
+.conn{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim2)}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px #3ad16b88}.dot.warn{background:var(--warn)}
+main{padding:0 14px}
+section{display:none}section.on{display:block}
+h2{font-size:12px;letter-spacing:.14em;color:var(--dim);font-weight:700;margin:22px 4px 10px;display:flex;align-items:center;gap:8px}
+h2:before{content:"";width:12px;height:8px;background:var(--red);transform:skewX(-28deg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px}
+.btn{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer}
+.btn:active{opacity:.7}.btn:disabled{opacity:.35}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.btn.small{font-size:12px;padding:6px 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row .btn{flex:1}
+.muted{color:var(--dim);font-size:13px;line-height:1.5}
+.warnbox{background:#2a1a00;color:#ffcf70;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5;margin-bottom:10px}
+.mono{font-family:ui-monospace,Menlo,monospace}
+/* Steuergeräte-Liste */
+.ecu{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.ecu:last-child{border-bottom:0}
+.ecu .addr{font:700 15px ui-monospace,Menlo,monospace;color:var(--red);width:30px}
+.ecu .nm{flex:1;font-size:14px}.ecu .nm small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+.ecu .st{font-size:12px;color:var(--dim2)}.ecu .st.ok{color:var(--ok)}.ecu .st.no{color:var(--dim2)}.ecu .st.busy{color:var(--warn)}
+/* Infos */
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.kv b{color:var(--dim);font-weight:500}.kv span{font-family:ui-monospace,Menlo,monospace;word-break:break-all}
+.codestr{font:14px/1.7 ui-monospace,Menlo,monospace;word-break:break-all;background:#0b0b0d;border-radius:10px;padding:10px 12px;user-select:all}
+.codestr i{font-style:normal;color:var(--chg);font-weight:700}
+/* Byte-Editor */
+.bytes{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.byte{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:6px 4px;text-align:center;cursor:pointer}
+.byte .n{font-size:10px;color:var(--dim);letter-spacing:.06em}
+.byte .h{font:600 17px ui-monospace,Menlo,monospace}
+.byte.chg{border-color:var(--chg)}.byte.chg .h{color:var(--chg)}
+.byte.sel{background:#1f1f26;border-color:var(--red)}
+.bits{margin-top:12px}
+.bit{display:flex;align-items:center;justify-content:space-between;padding:9px 4px;border-bottom:1px solid var(--line);font-size:14px}
+.bit:last-child{border-bottom:0}
+.bit .orig{font-size:11px;color:var(--dim)}
+.sw{position:relative;width:46px;height:28px;border-radius:14px;background:#2c2c32;border:0;cursor:pointer;transition:.2s}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s}
+.sw.on{background:var(--red)}.sw.on:after{left:21px}
+.sw.chg{box-shadow:0 0 0 2px var(--chg)}
+.hexin{background:#0b0b0d;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:15px ui-monospace,Menlo,monospace;width:70px;text-transform:uppercase}
+/* Backups */
+.bk{padding:10px 2px;border-bottom:1px solid var(--line)}.bk:last-child{border-bottom:0}
+.bk .t{font-size:14px;font-weight:600}.bk .d{font-size:12px;color:var(--dim);margin:2px 0 6px}
+.bk .c{font:11.5px ui-monospace,Menlo,monospace;color:#b8b8c0;word-break:break-all;margin-bottom:8px}
+#log{font:11px/1.45 ui-monospace,Menlo,monospace;color:#9a9aa2;white-space:pre-wrap;word-break:break-all;max-height:60vh;overflow:auto;background:#0b0b0d;border-radius:10px;padding:10px}
+/* Dialog */
+.modal{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal.on{display:flex}
+.modal .card{max-width:420px;width:100%}
+.modal h3{margin:0 0 10px;font-size:18px}
+.modal input{width:100%;background:#0b0b0d;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:16px;margin:10px 0;font-family:ui-monospace,Menlo,monospace}
+.diff{font:12px/1.6 ui-monospace,Menlo,monospace;background:#0b0b0d;border-radius:10px;padding:8px 10px;max-height:180px;overflow:auto}
+.diff .m{color:var(--chg)}
+#toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#222228;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:60;max-width:90vw;text-align:center}
+#toast.on{opacity:1}
+/* Navigation */
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0a0a0cee;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:40}
+nav button{flex:1;background:none;border:0;color:var(--dim);font-size:11px;padding:10px 0 8px;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;cursor:pointer}
+nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{color:#fff}nav button.on svg{stroke:var(--red)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="slant"></span>S3 CODIER</div>
+  <div class="conn"><span class="dot" id="dot"></span><span id="connTxt">nicht verbunden</span>
+    <button class="btn small" id="hdrBtn" onclick="toggleConn()" style="margin-left:6px">Verbinden</button></div>
+</header>
+
+<main>
+<!-- ================= STEUERGERÄTE ================= -->
+<section id="ecus" class="on">
+  <div class="card" id="connectCard">
+    <div class="warnbox"><b>Wichtig:</b> Zündung an, Motor aus, Batterie stabil (am besten Ladegerät). Vor jeder Änderung wird automatisch ein Backup der alten Codierung gespeichert. Codieren auf eigene Verantwortung.</div>
+    <p class="muted" id="noBt" hidden>Dieser Browser kann kein Bluetooth. Auf dem iPhone bitte in <b>Bluefy</b> öffnen, sonst Chrome auf Android/Desktop.</p>
+    <div class="row">
+      <button class="btn red" onclick="connectElm()">Mit Veepeak verbinden</button>
+      <button class="btn" onclick="startDemo()">Demo</button>
+    </div>
+  </div>
+  <h2>STEUERGERÄTE</h2>
+  <div class="card">
+    <div class="row" style="margin-bottom:6px">
+      <button class="btn" id="scanBtn" onclick="scanAll()" disabled>Alle scannen</button>
+    </div>
+    <div id="ecuList"></div>
+  </div>
+</section>
+
+<!-- ================= CODIERUNG ================= -->
+<section id="code">
+  <div id="noEcu" class="card muted">Erst unter <b>Steuergeräte</b> ein Steuergerät antippen.</div>
+  <div id="codeView" hidden>
+    <h2 id="ecuTitle">STEUERGERÄT</h2>
+    <div class="card"><div class="kv" id="info"></div></div>
+    <h2>CODIERUNG</h2>
+    <div class="card">
+      <div class="codestr" id="codeStr"></div>
+      <p class="muted" id="codeHint" style="margin:10px 2px 0"></p>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" onclick="readCoding(cur.key,true)">Neu lesen</button>
+        <button class="btn" onclick="saveBackup(cur,'manuell')">Backup</button>
+        <button class="btn" onclick="resetEdit()" id="resetBtn" disabled>Zurücksetzen</button>
+      </div>
+    </div>
+    <h2>BYTES</h2>
+    <div class="card">
+      <div class="bytes" id="bytes"></div>
+      <div id="bitPanel" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px">
+          <b id="bitTitle">Byte 0</b>
+          <label class="muted">Hex <input class="hexin" id="hexIn" maxlength="2" oninput="hexInput(this.value)"></label>
+        </div>
+        <div class="bits" id="bits"></div>
+      </div>
+    </div>
+    <button class="btn red" style="width:100%;padding:15px;font-size:16px;margin-top:6px" id="writeBtn" onclick="askWrite()" disabled>Codierung schreiben</button>
+    <p class="muted" style="text-align:center">Blau = geändert gegenüber dem Steuergerät</p>
+  </div>
+</section>
+
+<!-- ================= BACKUPS ================= -->
+<section id="backups">
+  <h2>BACKUPS</h2>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Gespeichert auf diesem Gerät. Zum Wiederherstellen Backup in den Editor laden und schreiben.</p>
+    <div class="row"><button class="btn" onclick="exportBackups()">Alle exportieren</button>
+      <button class="btn" onclick="$('impFile').click()">Importieren</button></div>
+    <input type="file" id="impFile" accept=".json,application/json" hidden onchange="importBackups(this.files[0])">
+  </div>
+  <div class="card" id="bkList"></div>
+</section>
+
+<!-- ================= LOG ================= -->
+<section id="logs">
+  <h2>PROTOKOLL</h2>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px"><button class="btn" onclick="copyLog()">Kopieren</button><button class="btn" onclick="LOG.length=0;$('log').textContent=''">Leeren</button></div>
+    <div id="log"></div>
+  </div>
+</section>
+</main>
+
+<div class="modal" id="modal"><div class="card">
+  <h3>Codierung schreiben?</h3>
+  <p class="muted" id="mTxt"></p>
+  <div class="diff" id="mDiff"></div>
+  <p class="muted">Zum Bestätigen <b>CODIEREN</b> eintippen:</p>
+  <input id="mIn" autocomplete="off" autocapitalize="characters" oninput="$('mOk').disabled=this.value.trim().toUpperCase()!=='CODIEREN'">
+  <div class="row"><button class="btn" onclick="closeModal()">Abbrechen</button><button class="btn red" id="mOk" disabled onclick="doWrite()">Schreiben</button></div>
+</div></div>
+
+<div id="toast"></div>
+
+<nav>
+  <button class="on" data-s="ecus" onclick="show('ecus')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>Steuergeräte</button>
+  <button data-s="code" onclick="show('code')"><svg viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/></svg>Codierung</button>
+  <button data-s="backups" onclick="show('backups')"><svg viewBox="0 0 24 24"><path d="M4 7v12h16V7M2 3h20v4H2zM10 11h4"/></svg>Backups</button>
+  <button data-s="logs" onclick="show('logs')"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>Protokoll</button>
+</nav>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const hex=(b)=>b.map(x=>x.toString(16).padStart(2,"0").toUpperCase()).join("");
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let toastT;function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove("on"),2600)}
+const LOG=[];function log(t){const s=new Date().toLocaleTimeString()+"  "+t;LOG.push(s);if(LOG.length>800)LOG.shift();const e=$("log");e.textContent=LOG.join("\n");e.scrollTop=e.scrollHeight}
+function copyLog(){navigator.clipboard.writeText(LOG.join("\n")).then(()=>toast("Kopiert"),()=>toast("Kopieren nicht möglich"))}
+function show(s){document.querySelectorAll("section").forEach(x=>x.classList.toggle("on",x.id===s));
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.s===s));if(s==="backups")renderBackups();window.scrollTo(0,0)}
+
+/* ---------- Steuergeräte (MQB, UDS über CAN) ---------- */
+const ECUS=[
+  ["01","Motorelektronik","7E0","7E8"],
+  ["02","Getriebeelektronik","7E1","7E9"],
+  ["03","Bremsenelektronik","713","77D"],
+  ["08","Klima/Heizung","746","7B0"],
+  ["09","Zentralelektronik (BCM)","70E","778"],
+  ["13","Distanzregelung","757","7C1"],
+  ["15","Airbag","715","77F"],
+  ["16","Lenksäulenelektronik","70C","776"],
+  ["17","Schalttafeleinsatz","714","77E"],
+  ["19","Diagnose-Interface (Gateway)","710","77A"],
+  ["22","Allradelektronik (Haldex)","70F","779"],
+  ["44","Lenkhilfe","712","77C"],
+  ["5F","Informationselektronik (MMI)","773","7DD"],
+  ["A5","Frontsensoren Fahrerassistenz","74F","7B9"]
+];
+const DIDS=[[0xF187,"Teilenummer","ascii"],[0xF189,"Software","ascii"],[0xF191,"Hardware-Nr.","ascii"],[0xF1A3,"Hardware-Ver.","ascii"],
+  [0xF197,"System","ascii"],[0xF19E,"ASAM-Datensatz","ascii"],[0xF18C,"Seriennummer","ascii"]];
+const CODING_DID=0x0600;
+const NRCTXT={0x10:"allgemein abgelehnt",0x11:"Dienst nicht unterstützt",0x12:"Funktion nicht unterstützt",0x13:"falsche Länge/Format",0x22:"Bedingungen nicht erfüllt (Zündung/Motor?)",
+  0x31:"Wert außerhalb des Bereichs",0x33:"Zugriff verweigert (Login/Sicherheitszugang nötig)",0x72:"Programmierfehler",0x7E:"in dieser Sitzung nicht unterstützt",0x7F:"in dieser Sitzung nicht unterstützt"};
+const ST={};ECUS.forEach(e=>ST[e[0]]={key:e[0],name:e[1],tx:e[2],rx:e[3],state:"",info:{},orig:null,edit:null});
+let cur=null,sel=-1;
+
+function renderEcus(){
+  $("ecuList").innerHTML=ECUS.map(([k])=>{const s=ST[k];
+    const st=s.state==="ok"?'<span class="st ok">● gefunden</span>':s.state==="no"?'<span class="st no">– nicht gefunden</span>':s.state==="busy"?'<span class="st busy">…frage</span>':'<span class="st"></span>';
+    return `<div class="ecu" onclick="openEcu('${k}')"><span class="addr">${k}</span><span class="nm">${esc(s.name)}<small>${s.info[0xF187]?esc(s.info[0xF187]+"  ·  "+(s.info[0xF197]||"")):"CAN "+s.tx+" / "+s.rx}</small></span>${st}</div>`}).join("")}
+
+/* ---------- Bluetooth / ELM327 ---------- */
+const PROFILES=[[0xfff0,0xfff1,0xfff2],[0xffe0,0xffe1,0xffe1],[0x18f0,0x2af0,0x2af1]];
+let dev=null,rx=null,tx=null,rxBuf="",waiter=null,connected=false,busy=Promise.resolve(),DEMO=false;
+const enc=new TextEncoder(),dec=new TextDecoder();
+function onNotify(e){rxBuf+=dec.decode(e.target.value);if(rxBuf.length>8000)rxBuf=rxBuf.slice(-8000);
+  const p=rxBuf.indexOf(">");if(p>=0&&waiter){const out=rxBuf.slice(0,p);rxBuf=rxBuf.slice(p+1);const w=waiter;waiter=null;w(out)}}
+function elm(cmd,timeout=2000){
+  const job=busy.then(async()=>{
+    if(DEMO)return demoElm(cmd);
+    if(!connected)throw new Error("getrennt");
+    rxBuf="";
+    const res=new Promise((resolve,reject)=>{waiter=resolve;setTimeout(()=>{if(waiter===resolve){waiter=null;reject(new Error("timeout"))}},timeout)});
+    const data=enc.encode(cmd+"\r");
+    if(tx.properties.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(data);
+    else if(tx.writeValueWithResponse)await tx.writeValueWithResponse(data);else await tx.writeValue(data);
+    const r=(await res).replace(/\r+/g,"\r").trim();
+    log(cmd+" → "+r.replace(/\r/g," | "));
+    return r});
+  busy=job.catch(()=>{});return job}
+
+async function connectElm(){
+  if(!navigator.bluetooth){$("noBt").hidden=false;toast("Bitte in Bluefy öffnen");return}
+  stopDemo();
+  try{
+    setConn("warn","Suche…");
+    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:"VEEPEAK"},{namePrefix:"Veepeak"},{namePrefix:"OBD"},{namePrefix:"vLink"},{namePrefix:"IOS-Vlink"},{services:[0xfff0]},{services:[0xffe0]}],
+      optionalServices:PROFILES.map(p=>p[0])});
+    dev.addEventListener("gattserverdisconnected",onDisconnect);
+    setConn("warn","Verbinde…");log("Gerät: "+(dev.name||dev.id));
+    const srv=await dev.gatt.connect();
+    rx=tx=null;
+    for(const [s,r,t] of PROFILES){try{const svc=await srv.getPrimaryService(s);rx=await svc.getCharacteristic(r);tx=await svc.getCharacteristic(t);log("Service "+s.toString(16));break}catch(e){}}
+    if(!rx||!tx)throw new Error("Kein OBD-Service am Adapter gefunden");
+    await rx.startNotifications();rx.addEventListener("characteristicvaluechanged",onNotify);
+    connected=true;setConn("warn","Starte ELM327…");
+    await initElm();
+    setConn("ok","verbunden");$("connectCard").hidden=true;$("scanBtn").disabled=false;
+    toast("Verbunden – jetzt Steuergeräte scannen");
+  }catch(e){log("Fehler: "+e.message);if(e.name!=="NotFoundError")toast(e.message);disconnect()}}
+
+async function initElm(){
+  let ok=false;for(let i=0;i<3&&!ok;i++){try{await elm("ATZ",3000);ok=true}catch(e){await sleep(300)}}
+  if(!ok)throw new Error("Adapter antwortet nicht");
+  for(const c of["ATE0","ATL0","ATS0","ATH0","ATAT1","ATSP6","ATCAF1"])await elm(c);
+  curTx=null}
+
+function onDisconnect(){log("Verbindung getrennt");if(connected){toast("Verbindung zum Adapter getrennt");disconnect()}}
+function disconnect(){connected=false;waiter=null;
+  try{if(dev&&dev.gatt.connected)dev.gatt.disconnect()}catch(e){}
+  setConn("","nicht verbunden");$("connectCard").hidden=false;$("scanBtn").disabled=true;$("writeBtn").disabled=true}
+function toggleConn(){if(DEMO)stopDemo();else if(connected)disconnect();else connectElm()}
+function setConn(cls,txt){$("dot").className="dot "+cls;$("connTxt").textContent=txt;$("hdrBtn").textContent=(connected||DEMO)?"Trennen":"Verbinden"}
+
+/* ---------- UDS ---------- */
+function parseHex(r){const out=[];let first=true;
+  for(let line of r.split(/[\r\n]+/)){line=line.trim();const c=line.indexOf(":"),framed=c>=0;if(framed)line=line.slice(c+1);
+    line=line.replace(/\s/g,"").toUpperCase();if(!line||!/^[0-9A-F]+$/.test(line))continue;
+    if(!framed&&first&&line.length===3){first=false;continue}first=false;
+    for(let i=0;i+1<line.length;i+=2)out.push(parseInt(line.substr(i,2),16))}return out}
+let curTx=null;
+async function selectEcu(s){if(curTx===s.tx)return;
+  const r=await elm("ATSH"+s.tx,1000);if(!/OK/.test(r))throw new Error("ATSH");
+  await elm("ATCRA"+s.rx,1000);
+  await elm("ATFCSH"+s.tx,1000).catch(()=>{});await elm("ATFCSD300000",1000).catch(()=>{});await elm("ATFCSM1",1000).catch(()=>{});
+  curTx=s.tx}
+// liefert {ok:true,data:[...]} oder {ok:false,nrc:..,err:".."}
+let udsQ=Promise.resolve();
+function locked(fn){const j=udsQ.then(fn);udsQ=j.catch(()=>{});return j}
+function uds(s,req,timeout){return locked(()=>udsRaw(s,req,timeout))}
+async function udsRaw(s,req,timeout=2500){
+  const sid=parseInt(req.slice(0,2),16);
+  try{await selectEcu(s);const r=await elm(req,timeout);
+    if(/NO DATA|CAN ERROR|UNABLE|BUS|STOPPED|\?/.test(r))return{ok:false,err:"keine Antwort"};
+    const b=parseHex(r);
+    for(let i=0;i<b.length;i++){
+      if(b[i]===0x7F&&b[i+1]===sid&&b[i+2]!==0x78)return{ok:false,nrc:b[i+2],err:"NRC "+b[i+2].toString(16).toUpperCase()+" – "+(NRCTXT[b[i+2]]||"unbekannt")};
+      if(b[i]===sid+0x40)return{ok:true,data:b.slice(i+1)}}
+    return{ok:false,err:"unverständliche Antwort"}}catch(e){return{ok:false,err:e.message}}}
+// Lange Anfrage (>7 Bytes) per ISO-TP von Hand senden: ELM327 kann das nicht selbst
+function udsLong(s,req){return locked(()=>udsLongRaw(s,req))}
+async function udsLongRaw(s,req){
+  const sid=req[0];
+  if(req.length<=7)return udsRaw(s,hex(req),6000);
+  const pad=a=>{while(a.length<8)a.push(0xAA);return hex(a)};
+  const frames=(r)=>r.split(/[\r\n]+/).map(l=>l.replace(/\s/g,"").toUpperCase()).filter(l=>/^([0-9A-F]{2})+$/.test(l)).map(l=>l.match(/../g).map(x=>parseInt(x,16)));
+  const answer=(r)=>{for(const f of frames(r)){const pci=f[0]>>4,len=f[0]&15;if(pci!==0)continue;const d=f.slice(1,1+len);
+      if(d[0]===0x7F&&d[1]===sid){if(d[2]===0x78)return{ok:false,pending:true,err:"Antwort ausstehend"};
+        return{ok:false,nrc:d[2],err:"NRC "+d[2].toString(16).toUpperCase()+" – "+(NRCTXT[d[2]]||"unbekannt")}}
+      if(d[0]===sid+0x40)return{ok:true,data:d.slice(1)}}return null};
+  try{
+    await selectEcu(s);
+    await elm("ATCAF0");await elm("ATR1");
+    const n=req.length;
+    let r=await elm(pad([0x10|(n>>8),n&255,...req.slice(0,6)]),3000);
+    let fc=frames(r).find(f=>f[0]>>4===3);
+    if(!fc||(fc[0]&15)!==0){const a=answer(r);return a||{ok:false,err:"keine Flusskontrolle vom Steuergerät"}}
+    let bs=fc[1],sent=0,sn=1,pos=6,res=null;
+    while(pos<n){
+      const last=pos+7>=n,needFc=!last&&bs>0&&sent+1===bs;
+      await elm((last||needFc)?"ATR1":"ATR0");
+      r=await elm(pad([0x20|(sn&15),...req.slice(pos,pos+7)]),last?6000:3000);
+      pos+=7;sn++;sent++;
+      if(needFc){fc=frames(r).find(f=>f[0]>>4===3);if(!fc)return{ok:false,err:"Flusskontrolle fehlt"};bs=fc[1];sent=0}
+      if(last)res=answer(r)}
+    return res||{ok:false,pending:true,err:"keine Bestätigung"};
+  }catch(e){return{ok:false,err:e.message}}
+  finally{await elm("ATR1").catch(()=>{});await elm("ATCAF1").catch(()=>{})}}
+async function readDid(s,did){const r=await uds(s,"22"+did.toString(16).padStart(4,"0").toUpperCase());
+  if(!r.ok)return r;if(r.data[0]!==did>>8||r.data[1]!==(did&255))return{ok:false,err:"falsche DID"};return{ok:true,data:r.data.slice(2)}}
+const ascii=b=>b.filter(x=>x>=32&&x<127).map(x=>String.fromCharCode(x)).join("").trim();
+
+async function probe(s){s.state="busy";renderEcus();
+  const r=await readDid(s,0xF187);
+  if(!r.ok){s.state="no";renderEcus();return false}
+  s.info[0xF187]=ascii(r.data);
+  const y=await readDid(s,0xF197);if(y.ok)s.info[0xF197]=ascii(y.data);
+  s.state="ok";renderEcus();return true}
+let scanning=false;
+async function scanAll(){if(scanning)return;scanning=true;$("scanBtn").disabled=true;let n=0;
+  for(const [k] of ECUS){if(!connected&&!DEMO)break;if(await probe(ST[k]))n++}
+  scanning=false;$("scanBtn").disabled=!(connected||DEMO);toast(n+" Steuergeräte gefunden")}
+
+async function openEcu(k){const s=ST[k];
+  if(!connected&&!DEMO){toast("Erst verbinden");return}
+  cur=s;sel=-1;show("code");$("noEcu").hidden=true;$("codeView").hidden=false;
+  $("ecuTitle").textContent=k+" – "+s.name.toUpperCase();
+  $("info").innerHTML='<b>Status</b><span>lese…</span>';$("codeStr").textContent="…";$("bytes").innerHTML="";$("bitPanel").hidden=true;
+  for(const [did] of DIDS){if(s.info[did]===undefined){const r=await readDid(s,did);s.info[did]=r.ok?ascii(r.data):null}}
+  if(s.info[0xF187])s.state="ok";renderEcus();renderInfo();
+  await readCoding(k,false)}
+function renderInfo(){const s=cur;$("info").innerHTML=DIDS.filter(([d])=>s.info[d]).map(([d,l])=>`<b>${l}</b><span>${esc(s.info[d])}</span>`).join("")+
+  `<b>CAN</b><span>${s.tx} / ${s.rx}</span>`}
+async function readCoding(k,manual){const s=ST[k];if(cur!==s)return;
+  $("codeStr").textContent="lese Codierung…";
+  const r=await readDid(s,CODING_DID);
+  if(!r.ok||!r.data.length){s.orig=null;s.edit=null;$("codeStr").textContent="–";$("codeHint").textContent="Keine Codierung lesbar ("+r.err+"). Dieses Steuergerät nutzt evtl. keine Langcodierung.";renderEdit();return}
+  const changed=s.orig&&hex(s.orig)!==hex(r.data);
+  s.orig=r.data.slice();if(!s.edit||!manual||changed)s.edit=r.data.slice();
+  $("codeHint").textContent=r.data.length+" Bytes Langcodierung (DID 0600).";
+  if(!hasBackup(s,s.orig))saveBackup(s,"automatisch",true);
+  if(manual)toast("Codierung gelesen");
+  renderEdit()}
+
+/* ---------- Editor ---------- */
+function isChg(i){return cur.orig&&cur.edit&&cur.orig[i]!==cur.edit[i]}
+function renderEdit(){const s=cur;if(!s)return;
+  if(!s.edit){$("bytes").innerHTML="";$("bitPanel").hidden=true;$("writeBtn").disabled=true;$("resetBtn").disabled=true;return}
+  $("codeStr").innerHTML=s.edit.map((b,i)=>{const h=hex([b]);return isChg(i)?"<i>"+h+"</i>":h}).join("");
+  $("bytes").innerHTML=s.edit.map((b,i)=>`<div class="byte${isChg(i)?" chg":""}${i===sel?" sel":""}" onclick="pick(${i})"><div class="n">BYTE ${i}</div><div class="h">${hex([b])}</div></div>`).join("");
+  const dirty=s.edit.some((_,i)=>isChg(i));
+  $("writeBtn").disabled=!dirty||!(connected||DEMO);$("resetBtn").disabled=!dirty;
+  if(sel>=0)renderBits()}
+function pick(i){sel=sel===i?-1:i;$("bitPanel").hidden=sel<0;renderEdit()}
+function renderBits(){const s=cur,b=s.edit[sel],o=s.orig[sel];
+  $("bitTitle").textContent="Byte "+sel+(isChg(sel)?"  (vorher "+hex([o])+")":"");
+  if(document.activeElement!==$("hexIn"))$("hexIn").value=hex([b]);
+  let h="";for(let k=0;k<8;k++){const on=(b>>k)&1,was=(o>>k)&1;
+    h+=`<div class="bit"><span>Bit ${k} <span class="orig">${on!==was?"(vorher "+(was?"an":"aus")+")":""}</span></span><button class="sw${on?" on":""}${on!==was?" chg":""}" onclick="toggleBit(${k})"></button></div>`}
+  $("bits").innerHTML=h}
+function toggleBit(k){cur.edit[sel]^=(1<<k);renderEdit()}
+function hexInput(v){v=v.replace(/[^0-9a-f]/gi,"");if(v.length===2){cur.edit[sel]=parseInt(v,16);renderEdit()}}
+function resetEdit(){cur.edit=cur.orig.slice();renderEdit();toast("Änderungen verworfen")}
+
+/* ---------- Schreiben ---------- */
+function askWrite(){const s=cur;if(!s||!s.edit)return;
+  const lines=[];s.edit.forEach((b,i)=>{if(isChg(i))lines.push(`<div class="m">Byte ${i}: ${hex([s.orig[i]])} → ${hex([b])}</div>`)});
+  $("mTxt").innerHTML=`Steuergerät <b>${s.key} – ${esc(s.name)}</b>. Die aktuelle Codierung wird vorher als Backup gespeichert.`;
+  $("mDiff").innerHTML=lines.join("");$("mIn").value="";$("mOk").disabled=true;$("modal").classList.add("on")}
+function closeModal(){$("modal").classList.remove("on")}
+async function doWrite(){closeModal();const s=cur;const data=s.edit.slice();
+  $("writeBtn").disabled=true;$("writeBtn").textContent="Schreibe…";
+  try{
+    // frisch lesen, damit das Backup sicher dem Ist-Stand entspricht
+    const now=await readDid(s,CODING_DID);
+    if(!now.ok)throw new Error("Codierung konnte vorher nicht gelesen werden: "+now.err);
+    if(hex(now.data)!==hex(s.orig))throw new Error("Codierung im Steuergerät hat sich geändert – bitte neu lesen");
+    if(now.data.length!==data.length)throw new Error("Länge passt nicht");
+    saveBackup(s,"vor dem Schreiben",true);
+    if(!DEMO){await elm("ATAT0").catch(()=>{});await elm("ATSTFF").catch(()=>{})}
+    const ses=await uds(s,"1003");
+    if(!ses.ok)throw new Error("Erweiterte Diagnosesitzung abgelehnt: "+ses.err);
+    const w=DEMO?await uds(s,"2E0600"+hex(data),6000):await udsLong(s,[0x2E,0x06,0x00,...data]);
+    if(!w.ok&&!w.pending)throw new Error("Schreiben abgelehnt: "+w.err);
+    if(w.pending)await sleep(1500);
+    await sleep(300);
+    const chk=await readDid(s,CODING_DID);
+    await uds(s,"1001").catch(()=>{});
+    if(!chk.ok||hex(chk.data)!==hex(data))throw new Error("Kontrolle fehlgeschlagen – bitte neu lesen und ggf. Backup zurückschreiben");
+    s.orig=chk.data.slice();s.edit=chk.data.slice();renderEdit();log("Codierung geschrieben: "+hex(data));
+    toast("✓ Codierung geschrieben. Ggf. Zündung aus/an.");
+  }catch(e){log("Schreibfehler: "+e.message);alert(e.message)}
+  finally{if(!DEMO){await elm("ATAT1").catch(()=>{});}$("writeBtn").textContent="Codierung schreiben";renderEdit()}}
+
+/* ---------- Backups (localStorage) ---------- */
+const BK_KEY="s3coding.backups";
+const loadBk=()=>{try{return JSON.parse(localStorage.getItem(BK_KEY))||[]}catch(e){return[]}};
+const storeBk=a=>localStorage.setItem(BK_KEY,JSON.stringify(a));
+function hasBackup(s,data){const h=hex(data);return loadBk().some(b=>b.ecu===s.key&&b.coding===h&&b.part===(s.info[0xF187]||""))}
+function saveBackup(s,why,quiet){if(!s||!s.orig){toast("Keine Codierung zum Sichern");return}
+  const a=loadBk();a.unshift({ecu:s.key,name:s.name,part:s.info[0xF187]||"",sw:s.info[0xF189]||"",coding:hex(s.orig),why,t:Date.now(),demo:DEMO||undefined});
+  storeBk(a.slice(0,300));log("Backup ("+why+") "+s.key+": "+hex(s.orig));if(!quiet)toast("Backup gespeichert")}
+function renderBackups(){const a=loadBk();
+  $("bkList").innerHTML=a.length?a.map((b,i)=>`<div class="bk"><div class="t">${esc(b.ecu)} – ${esc(b.name)}${b.demo?" (Demo)":""}</div>
+    <div class="d">${new Date(b.t).toLocaleString()} · ${esc(b.why)} · ${esc(b.part)}</div><div class="c">${esc(b.coding)}</div>
+    <div class="row"><button class="btn small" onclick="loadBackup(${i})">In Editor laden</button><button class="btn small" onclick="navigator.clipboard.writeText('${b.coding}');toast('Kopiert')">Kopieren</button><button class="btn small" onclick="delBackup(${i})">Löschen</button></div></div>`).join("")
+    :'<p class="muted" style="margin:0">Noch keine Backups. Beim ersten Lesen einer Codierung wird automatisch eins angelegt.</p>'}
+async function loadBackup(i){const b=loadBk()[i];const s=ST[b.ecu];
+  if(!s||(!connected&&!DEMO)){toast("Erst verbinden");return}
+  if(cur!==s||!s.orig)await openEcu(b.ecu);else show("code");
+  if(!s.orig){toast("Codierung nicht lesbar");return}
+  if(b.part&&s.info[0xF187]&&b.part!==s.info[0xF187]&&!confirm("Backup stammt von Teilenummer "+b.part+", verbaut ist "+s.info[0xF187]+". Trotzdem laden?"))return;
+  const d=b.coding.match(/../g).map(x=>parseInt(x,16));
+  if(d.length!==s.orig.length){toast("Länge passt nicht zum Steuergerät");return}
+  s.edit=d;sel=-1;renderEdit();toast("Backup geladen – prüfen und schreiben")}
+function delBackup(i){if(!confirm("Backup löschen?"))return;const a=loadBk();a.splice(i,1);storeBk(a);renderBackups()}
+function exportBackups(){const blob=new Blob([JSON.stringify(loadBk(),null,1)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="s3-codierung-backup-"+new Date().toISOString().slice(0,10)+".json";a.click()}
+async function importBackups(f){if(!f)return;try{const n=JSON.parse(await f.text());if(!Array.isArray(n))throw 0;
+  const a=loadBk(),seen=new Set(a.map(b=>b.ecu+b.coding+b.t));let c=0;
+  for(const b of n)if(b&&b.ecu&&/^([0-9A-F]{2})+$/.test(b.coding)&&!seen.has(b.ecu+b.coding+b.t)){a.push(b);c++}
+  a.sort((x,y)=>y.t-x.t);storeBk(a);renderBackups();toast(c+" Backups importiert")}catch(e){toast("Datei ungültig")}$("impFile").value=""}
+
+/* ---------- Demo ---------- */
+const DEMOCAR={
+  "7E0":{F187:"8V0906259K",F197:"R4 2.0l TFSI",coding:"0122000C1D0405000000080000000000"},
+  "7E1":{F187:"0D9300040S",F197:"DQ381",coding:"0003"},
+  "713":{F187:"5Q0907379AB",F197:"ESC",coding:"3E8D0E4CC0A2A7ED20CE45A8E4310030F9C40C10AA4C0000"},
+  "70E":{F187:"5Q0937084CQ",F197:"BCM MQBAB H",coding:"2E1E1A7A2A0A4E20020D42C08A4000C0A0B00000F1060A00000204C020044A00080002"},
+  "714":{F187:"8V0920872B",F197:"KOMBI",coding:"240D00A0010C08080C2E000801000000"},
+  "710":{F187:"5Q0907530AE",F197:"GW MQB High",coding:"EF7FB5600008F41200840000EC0000000000000000"},
+  "70F":{F187:"0CQ907554K",F197:"Haldex 5",coding:"040003"},
+  "773":{F187:"8V0035043D",F197:"MMI Plus",coding:"010F03100100D0D8460000000600080E21"}};
+let demoTx=null,demoSes=1;
+function demoElm(cmd){const delay=ms=>new Promise(r=>setTimeout(r,ms));
+  return delay(40+Math.random()*60).then(()=>{let r="OK";
+    if(cmd.startsWith("ATSH"))demoTx=cmd.slice(4);
+    else if(!cmd.startsWith("AT")){const c=DEMOCAR[demoTx];
+      if(!c)r="NO DATA";
+      else if(cmd==="1003"){demoSes=3;r="5003003201F4"}
+      else if(cmd==="1001"){demoSes=1;r="5001003201F4"}
+      else if(cmd.startsWith("2E0600")){const d=cmd.slice(6);r=demoSes!==3?"7F2E7F":d.length!==c.coding.length?"7F2E13":(c.coding=d,"6E0600")}
+      else if(cmd.startsWith("22")){const did=cmd.slice(2);
+        if(did==="0600")r="620600"+c.coding;
+        else{const v=did==="F187"?c.F187:did==="F197"?c.F197:did==="F189"?"0004":did==="F191"?c.F187.slice(0,-1)+"H":did==="F19E"?"EV_"+c.F197.replace(/\W/g,"")+"_001":null;
+          r=v?"62"+did+[...v].map(ch=>ch.charCodeAt(0).toString(16).padStart(2,"0")).join("").toUpperCase():"7F2231"}}}
+    log(cmd+" → "+r);return r})}
+function startDemo(){if(connected)disconnect();DEMO=true;curTx=null;setConn("ok","Demo");$("connectCard").hidden=true;$("scanBtn").disabled=false;toast("Demo – nichts wird ans Auto gesendet");scanAll()}
+function stopDemo(){if(!DEMO)return;DEMO=false;curTx=null;setConn("","nicht verbunden");$("connectCard").hidden=false;$("scanBtn").disabled=true;
+  ECUS.forEach(([k])=>Object.assign(ST[k],{state:"",info:{},orig:null,edit:null}));cur=null;$("codeView").hidden=true;$("noEcu").hidden=false;renderEcus()}
+
+if(!navigator.bluetooth)$("noBt").hidden=false;
+renderEcus();renderBackups();
+</script>
+</body>
+</html>
