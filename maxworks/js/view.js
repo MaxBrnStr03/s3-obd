@@ -15,7 +15,7 @@ export class View {
     this.tgt = new T.Vector3(0, 30, 0); this.q = quat(...ORIENT.iso.slice(1)); this.h = 200; this.size = 200;
     this.sc.add(new T.HemisphereLight(0xffffff, 0x8a93a0, 1.7));
     this.lamp = new T.DirectionalLight(0xffffff, 1.9); this.lamp2 = new T.DirectionalLight(0xffffff, .5); this.sc.add(this.lamp, this.lamp2, this.lamp.target, this.lamp2.target);
-    this.g = {}; for (const k of ['model', 'prev', 'sel', 'hov', 'planes', 'sk']) this.sc.add(this.g[k] = new T.Group());
+    this.g = {}; for (const k of ['model', 'prev', 'sel', 'hov', 'planes', 'sk', 'heat']) this.sc.add(this.g[k] = new T.Group());
     this.ray = new T.Raycaster(); this.style = 'edges'; this.color = '#aab4bf'; this.clip = null; this.planes = [];
     this.dirty = true; new ResizeObserver(() => this.resize()).observe(canvas.parentElement); this.resize();
     const loop = t => { requestAnimationFrame(loop); if (this.anim) this.stepAnim(t); if (this.dirty) { this.dirty = false; this.render(); } }; requestAnimationFrame(loop);
@@ -29,6 +29,29 @@ export class View {
     if (this.persp) { c.aspect = a; c.near = Math.max(d / 200, d - this.size * 6); } else { c.top = this.h / 2; c.bottom = -c.top; c.right = c.top * a; c.left = -c.right; c.near = .1; }
     c.far = d + this.size * 6 + this.h; c.updateProjectionMatrix(); c.updateMatrixWorld();
     for (const [l, p] of [[this.lamp, [-.5, .9, 1]], [this.lamp2, [1, -.3, .4]]]) { l.position.set(...p).applyQuaternion(this.q).add(this.tgt); l.target.position.copy(this.tgt); l.target.updateMatrixWorld(); }
+  }
+  /** Farbkarte statt Modell: {pos, col} mit je drei Punkten pro Dreieck. */
+  setHeat(d) {
+    this.clear(this.g.heat); this.g.model.visible = !d; if (!d) return; const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(d.pos, 3)); g.setAttribute('color', new T.BufferAttribute(d.col, 3)); g.computeVertexNormals();
+    this.g.heat.add(new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: .8, side: T.DoubleSide })));
+  }
+  /** Foto-Ansicht: {mat|null, of(material), light, floor} oder null. */
+  setPhoto(p) {
+    this.photo = p; const L = this.sc.children.find(o => o.isHemisphereLight); L.visible = !p; this.lamp.visible = this.lamp2.visible = !p; this.gl.shadowMap.enabled = !!p; this.gl.shadowMap.type = T.PCFSoftShadowMap; this.gl.toneMapping = p ? T.ACESFilmicToneMapping : T.NoToneMapping; this.gl.toneMappingExposure = 1.1;
+    if (p && !this.env) { // Studio aus Leuchtflächen, daraus eine Umgebungskarte
+      const s = new T.Scene(), box = (c, k, sz, at) => { const m = new T.Mesh(new T.BoxGeometry(...sz), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.position.set(...at); s.add(m); }; box(0xb4bbc3, .85, [20, 12, 20], [0, 2, 0]); box(0xffffff, 12, [7, .1, 5], [0, 7.8, 0]); box(0xffffff, 6, [.1, 5, 7], [-9.800, 3, 2]); box(0xffffff, 3, [.1, 6, 4], [9.800, 2, -3]); box(0xfff1e0, 4, [6, 3, .1], [3, 4, 9.800]); const g = new T.PMREMGenerator(this.gl); this.env = g.fromScene(s, .03).texture; g.dispose();
+    }
+    this.sc.environment = p ? this.env : null; if (p && !this.sun) { this.sun = new T.DirectionalLight(0xffffff, 1.6); this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.radius = 6; this.sun.shadow.bias = -.0006; this.sun.shadow.normalBias = .02; this.sc.add(this.sun, this.sun.target); } if (this.sun) this.sun.visible = !!p;
+    this.setModel(this.r); if (p) this.setLight(p.light);
+  }
+  setLight(a) { if (!this.sun || !this.box) return; const w = a * Math.PI / 180, S = this.size, c = this.center, C = this.sun.shadow.camera; this.sun.position.set(c.x + Math.sin(w) * S * 1.1, c.y + S * 1.7, c.z + Math.cos(w) * S * 1.1); this.sun.target.position.copy(c); this.sun.target.updateMatrixWorld(); C.left = C.bottom = -S * 1.1; C.right = C.top = S * 1.1; C.near = S * .1; C.far = S * 5; C.updateProjectionMatrix(); this.dirty = true; }
+  async snapshot(w, ht, bg) { const o = this.sc.background; this.gl.setPixelRatio(1); this.gl.setSize(w, ht, false); this.sc.background = bg ? new T.Color(bg) : null; if (bg) this.gl.toneMapping = T.ACESFilmicToneMapping; const tm = this.sc.background; if (tm) { this.sc.background = null; this.gl.setClearColor(tm, 1); } this.place(); this.gl.render(this.sc, this.cam); const b = await new Promise(r => this.cv.toBlob(r, 'image/png')); this.gl.setClearColor(0, 0); this.sc.background = o; this.resize(); return b; }
+  /** Kamera um die eigenen Achsen drehen (3D-Maus). */
+  spin(x, y, z) { const c = this.center || this.tgt, r = new T.Quaternion(); [[x, [1, 0, 0]], [y, [0, 1, 0]], [z, [0, 0, 1]]].forEach(([a, v]) => { r.premultiply(new T.Quaternion().setFromAxisAngle(v3(v).applyQuaternion(this.q), a)); }); this.q.premultiply(r).normalize(); this.tgt.sub(c).applyQuaternion(r).add(c); this.dirty = true; }
+  studio(g, m) {
+    const mk = o => new T.MeshPhysicalMaterial({ metalness: o.metalness, roughness: o.roughness, clearcoat: o.clear, clearcoatRoughness: .3, color: o.color || 0xffffff, vertexColors: !o.color }), geo = this.geo(m); let M;
+    if (this.photo.mat) M = mk(this.photo.mat); else { const L = {}; M = []; for (const [, , , s, n, k] of m.cols) { const i = L[k] ??= M.push(mk(this.photo.of(k))) - 1; geo.addGroup(s, n, i); } }
+    const b = new T.Mesh(geo, M); b.castShadow = b.receiveShadow = true; g.add(b); if (this.photo.floor) { const s = this.size * 8, f = new T.Mesh(new T.PlaneGeometry(s, s), new T.ShadowMaterial({ opacity: .32 })); f.rotation.x = -Math.PI / 2; f.position.set(this.center.x, this.box[0][1] - this.size * .0005, this.center.z); f.receiveShadow = true; g.add(f); }
   }
   render() { this.place(); this.gl.render(this.sc, this.cam); this.onDraw(); }
   project(p) { const v = v3(p).project(this.cam); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.ht]; }
@@ -64,7 +87,7 @@ export class View {
   orient(k) { this.fitTo(quat(...ORIENT[k].slice(1)), this.corners()); }
   face(f, pts) { this.fitTo(quat(f.n, f.y), pts?.length ? pts : this.corners()); }
   /* Inhalt */
-  clear(g) { for (const o of [...g.children]) { g.remove(o); o.geometry?.dispose(); o.material?.dispose(); } this.dirty = true; }
+  clear(g) { for (const o of [...g.children]) { g.remove(o); o.geometry?.dispose(); [].concat(o.material || []).forEach(m => m.dispose()); } this.dirty = true; }
   geo(m) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.pos, 3)); g.setAttribute('normal', new T.BufferAttribute(m.nor, 3)); g.setIndex(new T.BufferAttribute(m.idx, 1));
     if (m.cols) { const c = new Float32Array(m.pos.length), k = new T.Color(); for (const [s, n, hex] of m.cols) { k.set(hex); for (let i = s; i < s + n; i++) k.toArray(c, i * 3); } g.setAttribute('color', new T.BufferAttribute(c, 3)); } return g; }
   fat(arr, color, w, top) {
@@ -72,7 +95,7 @@ export class View {
   }
   get dark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches; }
   body(g, m) {
-    if (!m) return; const cp = this.clip ? [this.clip] : [], s = this.style, ink = this.dark && (this.ghost || s === 'wire' || s === 'hidden') ? 0xd5dbe3 : 0x20262e;
+    if (!m) return; if (this.photo && g === this.g.model) return this.studio(g, m); const cp = this.clip ? [this.clip] : [], s = this.style, ink = this.dark && (this.ghost || s === 'wire' || s === 'hidden') ? 0xd5dbe3 : 0x20262e;
     if (s !== 'wire') {
       const geo = this.geo(m), o = { polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 40, clippingPlanes: cp, ...(this.ghost && { transparent: true, opacity: .4 }) };
       const front = s === 'hidden' ? new T.MeshBasicMaterial({ color: this.dark ? 0x20252c : 0xffffff, ...o }) : new T.MeshStandardMaterial({ color: m.cols ? 0xffffff : this.color, vertexColors: !!m.cols, metalness: .15, roughness: .55, ...o });

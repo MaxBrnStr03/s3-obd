@@ -1,34 +1,59 @@
-// Zeichnungsableitung: A3-Blatt, Projektionsmethode 1 (Europa), als SVG.
+// Zeichnungsableitung: A3-Blatt, Projektionsmethode 1 (Europa), als Liste einfacher Elemente (siehe files.js).
 const SC = [20, 10, 5, 2, 1, .5, .2, .1, .05, .02, .01];
-const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), f = v => (Math.round(v * 100) / 100).toString().replace('.', ','), n = v => +v.toFixed(3);
-export function sheet({ views, box: [a, b] }, { name, material, mass, date, circles = [], bom = null }) {
-  const W = b[0] - a[0], H = b[1] - a[1], D = b[2] - a[2], M = SC.find(s => (W + D) * s < 215 && (H + D) * s < 165) || .005;
-  const ext = v => { const p = [...v.vis, ...v.hid].flat(), x = p.map(q => q[0]), y = p.map(q => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
-  const gapX = (260 - (W + D) * M) / 3, gapY = (215 - (H + D) * M) / 3, x1 = 30 + gapX, y1 = 22 + gapY;
-  const put = (v, x, y, m) => { const e = ext(v), P = l => 'M' + l.map(q => n(x + (q[0] - e[0]) * m) + ' ' + n(y + (e[3] - q[1]) * m)).join('L'), d = l => l.map(P).join(''); return `<path d="${d(v.hid)}" stroke-width=".25" stroke-dasharray="2.500 1"/><path d="${d(v.vis)}" stroke-width=".5"/>`; };
-  const t = (x, y, s, z = 3.5, r = '') => `<text x="${n(x)}" y="${n(y)}" font-size="${z}" ${r} fill="#000" stroke="none">${esc(s)}</text>`;
-  const ar = (x, y, d) => `<path d="M${n(x)} ${n(y)}l${d}z" fill="#000" stroke="none"/>`;
-  const hd = (x, y, w, v, from) => `<path d="M${n(x)} ${n(from)}V${n(y + 2)}M${n(x + w)} ${n(from)}V${n(y + 2)}M${n(x)} ${n(y)}H${n(x + w)}" stroke-width=".25"/>${ar(x, y, '3 .5v-1')}${ar(x + w, y, '-3 .5v-1')}${t(x + w / 2, y - 1.2, f(v), 3.5, 'text-anchor="middle"')}`;
-  const vd = (x, y, h, v, from) => `<path d="M${n(from)} ${n(y)}H${n(x - 2)}M${n(from)} ${n(y + h)}H${n(x - 2)}M${n(x)} ${n(y)}V${n(y + h)}" stroke-width=".25"/>${ar(x, y, '.5 3h-1')}${ar(x, y + h, '.5 -3h-1')}${t(x - 1.2, y + h / 2, f(v), 3.5, `text-anchor="middle" transform="rotate(-90 ${n(x - 1.2)} ${n(y + h / 2)})"`)}`;
-  // Bohrungen: Mittelkreuz und Durchmesser je Ansicht
-  const holes = (view, x, y, ax, u, v) => {
-    const e = ext(view), G = {}; for (const c of circles) { if (Math.abs(c.n[ax]) < .999) continue; const p = [u(c.o), v(c.o)], k = c.r.toFixed(2), L = G[k] ||= []; if (!L.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < .01)) L.push(p); }
-    return Object.entries(G).slice(0, 5).map(([k, L], i) => {
-      const r = k * M, at = p => [x + (p[0] - e[0]) * M, y + (e[3] - p[1]) * M]; let s = L.map(p => { const [a, b] = at(p), z = r + 2; return `<path d="M${n(a - z)} ${n(b)}H${n(a + z)}M${n(a)} ${n(b - z)}V${n(b + z)}" stroke-width=".18" stroke-dasharray="4 1 .6 1"/>`; }).join('');
-      const [a, b] = at([...L].sort((p, q) => q[0] + q[1] - p[0] - p[1])[0]), w = (-35 - i * 24) * Math.PI / 180, c = Math.cos(w), d = Math.sin(w), l = r + 7 + 4 * i, tx = a + l * c, ty = b + l * d;
-      return s + `<path d="M${n(a + r * c)} ${n(b + r * d)}L${n(tx)} ${n(ty)}h13" stroke-width=".25"/>` + t(tx + .8, ty - 1, `${L.length > 1 ? L.length + '× ' : ''}Ø${f(2 * k)}`, 3.2);
-    }).join('');
+export const num = v => (Math.round(v * 100) / 100).toString().replace('.', ',');
+const scaleT = M => M >= 1 ? `${num(M)}:1` : `1:${Math.round(1 / M)}`;
+export const VIEWS = { front: 'Vorderansicht', left: 'Seitenansicht', top: 'Draufsicht', sec: 'Schnitt', det: 'Einzelheit' };
+const UV = { front: c => [2, c.o[0], c.o[1]], left: c => [0, c.o[2], c.o[1]], top: c => [1, c.o[0], -c.o[2]] };
+/** Liniensegment auf Kreis zuschneiden. */
+function clip(a, b, o, r) { const d = [b[0] - a[0], b[1] - a[1]], f = [a[0] - o[0], a[1] - o[1]], A = d[0] ** 2 + d[1] ** 2, B = f[0] * d[0] + f[1] * d[1], D = B * B - A * (f[0] ** 2 + f[1] ** 2 - r * r); if (D <= 0 || !A) return null; const s = Math.sqrt(D), t0 = Math.max(0, (-B - s) / A), t1 = Math.min(1, (-B + s) / A); return t0 < t1 ? [t0, t1].map(t => [a[0] + d[0] * t, a[1] + d[1] * t]) : null; }
+/** Liefert {P: Elemente, W, H, views: {name: {to, inv, M, pts}}} */
+export function sheet({ views, sec, box: [a, b] }, { name, material, mass, date, circles = [], bom = null, dims = [], secV = 'YZ', det = null, tol = 'ISO 2768-mK', auto = true }) {
+  const P = [], line = (p, w = .25, dash) => P.push({ t: 'l', p, w, ...(dash && { dash }) }), txt = (x, y, s, z = 3.5, o = {}) => P.push({ t: 't', x, y, s: String(s), z, ...o }), ring = (x, y, r, w, dash) => line(Array.from({ length: 73 }, (_, i) => [x + r * Math.cos(i * Math.PI / 36), y + r * Math.sin(i * Math.PI / 36)]), w, dash);
+  const W = b[0] - a[0], H = b[1] - a[1], D = b[2] - a[2], M = SC.find(s => (W + D) * s < 215 && (H + D) * s < 165) || .005, ext = v => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const l of [...v.vis, ...v.hid]) for (const [x, y] of l) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; };
+  const gapX = (260 - (W + D) * M) / 3, gapY = (215 - (H + D) * M) / 3, x1 = 30 + gapX, y1 = 22 + gapY, x2 = x1 + W * M + gapX, y2 = y1 + H * M + gapY, out = {};
+  const arrow = (x, y, dx, dy) => P.push({ t: 'f', p: [[x, y], [x + 3 * dx + .5 * dy, y + 3 * dy - .5 * dx], [x + 3 * dx - .5 * dy, y + 3 * dy + .5 * dx]] });
+  const put = (k, v, x, y, m) => {
+    const e = ext(v), to = p => [x + (p[0] - e[0]) * m, y + (e[3] - p[1]) * m], pts = []; for (const l of v.hid) line(l.map(to), .25, [2.5, 1]); for (const l of v.vis) line(l.map(to), .5);
+    const seen = new Set(), add = p => { const q = p.map(c => c.toFixed(3)).join(); if (!seen.has(q)) { seen.add(q); pts.push(p); } }; for (const l of [...v.vis, ...v.hid]) { add(l[0]); add(l.at(-1)); }
+    const cs = []; if (UV[k]) for (const c of circles) { const [ax, u, w] = UV[k](c); if (Math.abs(c.n[ax]) > .999) { add([u, w]); if (!cs.some(q => Math.hypot(q.o[0] - u, q.o[1] - w) < .01 && Math.abs(q.r - c.r) < .001)) cs.push({ o: [u, w], r: c.r }); } }
+    out[k] = { to, inv: q => [e[0] + (q[0] - x) / m, e[3] - (q[1] - y) / m], M: m, pts, cs, rect: [x, y, (e[2] - e[0]) * m, (e[3] - e[1]) * m] }; return e;
   };
-  const x2 = x1 + W * M + gapX, y2 = y1 + H * M + gapY, ie = ext(views.iso), iw = ie[2] - ie[0], ih = ie[3] - ie[1], im = Math.min(95 / iw, 95 / ih);
-  const table = () => { const L = bom.slice(0, 14), y0 = 247 - 6 * (L.length + 1), X = [230, 241, 335, 353], row = (r, i) => r.map((c, k) => t(X[k] + 1.5, y0 + 6 * i + 4.2, String(c).slice(0, k === 1 ? 42 : 26), 3)).join(''); return `<path d="M230 247V${y0}H410${[...L.keys()].map(i => `M230 ${y0 + 6 * (i + 1)}H410`).join('')}M241 ${y0}V247M335 ${y0}V247M353 ${y0}V247" stroke-width=".3"/>${row(['Pos', 'Benennung', 'Menge', 'Werkstoff'], 0)}${L.map((r, i) => row([i + 1, ...r], i + 1)).join('')}`; };
-  const scale = M >= 1 ? `${M}:1` : `1:${Math.round(1 / M)}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 297" width="420mm" height="297mm" font-family="Arial,sans-serif" fill="none" stroke="#000" stroke-linejoin="round" stroke-linecap="round">
-<rect x="0" y="0" width="420" height="297" fill="#fff" stroke="none"/><rect x="20" y="10" width="390" height="277" stroke-width=".7"/>
-${put(views.front, x1, y1, M)}${put(views.left, x2, y1, M)}${put(views.top, x1, y2, M)}${put(views.iso, 345 - iw * im / 2, 85 - ih * im / 2, im)}
-${holes(views.front, x1, y1, 2, o => o[0], o => o[1])}${holes(views.left, x2, y1, 0, o => o[2], o => o[1])}${holes(views.top, x1, y2, 1, o => o[0], o => -o[2])}
-${bom ? table() : ''}
-${hd(x1, y1 - 9, W * M, W, y1 - 1)}${vd(x1 - 9, y1, H * M, H, x1 - 1)}${hd(x2, y1 - 9, D * M, D, y1 - 1)}
-<path d="M230 247H410M230 247V287M230 267H410M320 247V287M365 267V287" stroke-width=".5"/>
-${t(233, 251.5, 'Benennung', 2.5)}${t(233, 261, name.slice(0, 34), 6)}${t(323, 251.5, 'Werkstoff', 2.5)}${t(323, 260, material, 4.5)}${t(233, 271.5, 'Erstellt mit', 2.5)}${t(233, 280, 'MaxWorks', 5)}${t(323, 271.5, 'Maßstab', 2.5)}${t(323, 280, scale, 5)}${t(368, 271.5, 'Masse', 2.5)}${t(368, 280, mass, 4)}${t(280, 271.5, 'Datum', 2.5)}${t(280, 280, date, 4)}
-${t(24, 283, 'Projektionsmethode 1, Maße in mm (Hüllmaße)', 2.8)}</svg>`;
+  // Blattrahmen und Schriftfeld
+  line([[20, 10], [410, 10], [410, 287], [20, 287], [20, 10]], .7); for (const l of [[[410, 247], [230, 247], [230, 287]], [[230, 267], [410, 267]], [[320, 247], [320, 287]], [[365, 267], [365, 287]]]) line(l, .5);
+  for (const [x, y, s, z] of [[233, 251.5, 'Benennung', 2.5], [233, 261, name.slice(0, 34), 6], [323, 251.5, 'Werkstoff', 2.5], [323, 260, material, 4.5], [233, 271.5, 'Erstellt mit', 2.5], [233, 280, 'MaxWorks', 5], [323, 271.5, 'Maßstab', 2.5], [323, 280, scaleT(M), 5], [368, 271.5, 'Masse', 2.5], [368, 280, mass, 4], [280, 271.5, 'Datum', 2.5], [280, 280, date, 4], [24, 283, `Projektionsmethode 1, Maße in mm${tol ? ', Allgemeintoleranz ' + tol : ''}`, 2.8]]) txt(x, y, s, z);
+  put('front', views.front, x1, y1, M); put('left', views.left, x2, y1, M); put('top', views.top, x1, y2, M);
+  const ie = ext(views.iso), im = Math.min(95 / (ie[2] - ie[0]), 85 / (ie[3] - ie[1])); put('iso', views.iso, 345 - (ie[2] - ie[0]) * im / 2, 65 - (ie[3] - ie[1]) * im / 2, im); delete out.iso;
+  const tag = (x, y, s) => txt(x, y, s, 5, { an: 1 });
+  let yb = 247; if (bom) { const L = bom.slice(0, 14), y0 = 247 - 6 * (L.length + 1), X = [230, 241, 335, 353]; yb = y0; [['Pos', 'Benennung', 'Menge', 'Werkstoff'], ...L.map((r, i) => [i + 1, ...r])].forEach((r, i) => { line([[230, y0 + 6 * i], [410, y0 + 6 * i]], .3); r.forEach((c, k) => txt(X[k] + 1.5, y0 + 6 * i + 4.2, String(c).slice(0, k === 1 ? 42 : 26), 3)); }); for (const x of X.slice(0, 3).concat(353)) line([[x, y0], [x, 247]], .3); }
+  if (sec) {
+    const e = ext(sec), w = e[2] - e[0], hh = e[3] - e[1], bw = (bom ? 226 : det ? 268 : 400) - x2, bh = 240 - y2, m = SC.find(s => s <= M && w * s < bw && hh * s < bh) || .005; put('sec', sec, x2, y2 + 4, m); const to = out.sec.to; tag(x2 + w * m / 2, y2 - 1, `A-A (${scaleT(m)})`);
+    for (const L of sec.hat) { // Schraffur unter 45° per Kreuzungszählung
+      const S = L.flatMap(l => l.slice(1).map((q, i) => [to(l[i]), to(q)])), c = q => q[0] + q[1], t = S.flat().map(c); const st = 2.5; for (let k = Math.ceil(Math.min(...t) / st); k * st < Math.max(...t); k++) { const v = k * st + .0131, X = []; for (const [p, q] of S) { const f = c(p) - v, g = c(q) - v; if (f < 0 !== g < 0) { const r = f / (f - g); X.push([p[0] + (q[0] - p[0]) * r, p[1] + (q[1] - p[1]) * r]); } } X.sort((p, q) => p[0] - q[0]); for (let i = 0; i + 1 < X.length; i += 2) line([X[i], X[i + 1]], .18);}
+    }
+    // Schnittlinie in der passenden Ansicht
+    const [vk, dir] = { YZ: ['front', 'v'], XZ: ['front', 'h'], XY: ['top', 'h'] }[secV], V = out[vk], [rx, ry, rw, rh] = V.rect, off = sec.off, q = V.to(secV === 'YZ' ? [off, 0] : secV === 'XZ' ? [0, off] : [0, -off]);
+    if (dir === 'v') { line([[q[0], ry - 6], [q[0], ry + rh + 6]], .35, [6, 1.2, .8, 1.2]); for (const y of [ry - 6, ry + rh + 6]) { line([[q[0], y], [q[0] - 7, y]], .35); arrow(q[0], y, -1, 0); tag(q[0] + 3.5, y + 1.5, 'A'); } } else { line([[rx - 6, q[1]], [rx + rw + 6, q[1]]], .35, [6, 1.2, .8, 1.2]); for (const x of [rx - 6, rx + rw + 6]) { line([[x, q[1]], [x, q[1] - 7]], .35); arrow(x, q[1], 0, -1); tag(x, q[1] + 6, 'A'); } }
+  }
+  if (det && out[det.v]) {
+    const V = out[det.v], src = views[det.v], c = V.to(det.o), R0 = det.r * V.M, m = [20, 10, 5, 2, 1, .5].find(s => det.r * s <= Math.min(38, (yb - 135) / 2)) || .5, r = det.r * m, cx = 320, cy = 128 + r; ring(...c, R0, .25); tag(c[0] + R0 + 3, c[1] - R0 * .7, 'Z'); tag(cx, cy - r - 3, `Z (${scaleT(m)})`); ring(cx, cy, r, .25);
+    const to = p => [cx + (p[0] - det.o[0]) * m, cy - (p[1] - det.o[1]) * m]; for (const [L, w, dash] of [[src.hid, .25, [2.5, 1]], [src.vis, .5]]) for (const l of L) for (let i = 1; i < l.length; i++) { const s = clip(l[i - 1], l[i], det.o, det.r); if (s) line(s.map(to), w, dash); }
+    const inside = V.pts.filter(p => Math.hypot(p[0] - det.o[0], p[1] - det.o[1]) < det.r); out.det = { to, inv: q => [det.o[0] + (q[0] - cx) / m, det.o[1] - (q[1] - cy) / m], M: m, pts: inside, cs: V.cs.filter(k => Math.hypot(k.o[0] - det.o[0], k.o[1] - det.o[1]) < det.r), rect: [cx - r, cy - r, 2 * r, 2 * r] };
+  }
+  // Mittelkreuze und Maße
+  for (const k of ['front', 'left', 'top']) { const V = out[k]; for (const c of V.cs) { const [x, y] = V.to(c.o), z = c.r * V.M + 2; line([[x - z, y], [x + z, y]], .18, [4, 1, .6, 1]); line([[x, y - z], [x, y + z]], .18, [4, 1, .6, 1]); } }
+  const dia = (V, c, s, w, l, id) => { const [x, y] = V.to(c.o), r = c.r * V.M, C = Math.cos(w), S = Math.sin(w), tx = x + (r + l) * C, ty = y + (r + l) * S, g = C < 0 ? -1 : 1, tw = s.length * 1.9 + 1.5; line([[x + r * C, y + r * S], [tx, ty], [tx + g * tw, ty]]); arrow(x + r * C, y + r * S, C, S); txt(tx + (g < 0 ? -tw + .6 : .8), ty - 1, s, 3.5, { id }); };
+  if (auto) for (const k of ['front', 'left', 'top']) { const V = out[k], G = {}; for (const c of V.cs) (G[c.r.toFixed(2)] ||= []).push(c); Object.values(G).slice(0, 5).forEach((L, i) => { const c = [...L].sort((p, q) => q.o[0] + q.o[1] - p.o[0] - p.o[1])[0]; dia(V, c, `${L.length > 1 ? L.length + '× ' : ''}Ø${num(2 * c.r)}`, (-35 - i * 24) * Math.PI / 180, 7 + 4 * i); }); }
+  const lin = (V, p, q, at, kind, s, id) => {
+    const A = V.to(p), B = V.to(q), d = kind === 'h' ? [1, 0] : kind === 'v' ? [0, 1] : (() => { const l = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, g = B[0] < A[0] - 1e-9 ? -1 : 1; return [g * (B[0] - A[0]) / l, g * (B[1] - A[1]) / l]; })(), nn = [-d[1], d[0]], on = x => { const k = (at[0] - x[0]) * nn[0] + (at[1] - x[1]) * nn[1]; return [x[0] + nn[0] * k, x[1] + nn[1] * k]; }; let a1 = on(A), b1 = on(B); const go = (x, y) => { const l = Math.hypot(y[0] - x[0], y[1] - x[1]); if (l < .3) return; const u = [(y[0] - x[0]) / l, (y[1] - x[1]) / l]; line([[x[0] + u[0], x[1] + u[1]], [y[0] + u[0] * 2, y[1] + u[1] * 2]]); }; go(A, a1); go(B, b1); if ((b1[0] - a1[0]) * d[0] + (b1[1] - a1[1]) * d[1] < 0) [a1, b1] = [b1, a1];
+    const l = Math.hypot(b1[0] - a1[0], b1[1] - a1[1]), small = l < 9, k = small ? -1 : 1; line(small ? [[a1[0] - d[0] * 6, a1[1] - d[1] * 6], [b1[0] + d[0] * 6, b1[1] + d[1] * 6]] : [a1, b1]); arrow(...a1, k * d[0], k * d[1]); arrow(...b1, -k * d[0], -k * d[1]); const rot = kind === 'v' ? 90 : kind === 'h' ? 0 : -Math.atan2(d[1], d[0]) * 180 / Math.PI, r = rot * Math.PI / 180, u = [-Math.sin(r), -Math.cos(r)], tw = s.length * 1.9, sh = l < tw + 2 ? l / 2 + 7 + tw / 2 : 0, c = [(a1[0] + b1[0]) / 2 + Math.cos(r) * sh, (a1[1] + b1[1]) / 2 - Math.sin(r) * sh]; txt(c[0] + u[0] * 1.2, c[1] + u[1] * 1.2, s, 3.5, { an: 1, rot, id });
+  };
+  if (auto) { const F = out.front, L = out.left, e = [[a[0], a[1]], [b[0], b[1]]]; lin(F, [a[0], b[1]], e[1], [x1, y1 - (sec && secV === 'YZ' ? 17 : 9)], 'h', num(W)); lin(F, e[0], [a[0], b[1]], [x1 - (sec && secV === 'XZ' ? 17 : 9), y1], 'v', num(H)); lin(L, [a[2], b[1]], [b[2], b[1]], [x2, y1 - 9], 'h', num(D)); }
+  const lost = []; dims.forEach((d, i) => {
+    const V = out[d.v]; if (!V) return; const near = p => V.pts.reduce((m, q) => { const k = Math.hypot(q[0] - p[0], q[1] - p[1]); return k < m[0] ? [k, q] : m; }, [1e9])[0] < .02, suf = d.tol ? ' ' + d.tol : '';
+    if (d.t === 'dia') { const c = V.cs.find(c => Math.hypot(c.o[0] - d.o[0], c.o[1] - d.o[1]) < .02 && Math.abs(c.r - d.r) < .02); if (!c) return lost.push(i); const o = V.to(c.o), q = [o[0] + d.at[0], o[1] + d.at[1]], w = Math.atan2(q[1] - o[1], q[0] - o[0]); dia(V, c, `Ø${num(2 * c.r)}${suf}`, w, Math.max(3, Math.hypot(q[0] - o[0], q[1] - o[1]) - c.r * V.M), i); return; }
+    if (!near(d.a) || !near(d.b)) return lost.push(i); const v = d.t === 'h' ? Math.abs(d.a[0] - d.b[0]) : d.t === 'v' ? Math.abs(d.a[1] - d.b[1]) : Math.hypot(d.a[0] - d.b[0], d.a[1] - d.b[1]), A = V.to(d.a); lin(V, d.a, d.b, [A[0] + d.at[0], A[1] + d.at[1]], d.t, num(v) + suf, i);
+  });
+  return { P, W: 420, H: 297, views: out, lost };
 }
+/** Abwicklung auf A3/A4-artigem Blatt darstellen (mm am Bildschirm, 1:1 nur im DXF). */
+export function flatSheet(u, box) { const [x0, , , y1] = box, m = Math.min(380 / u.w, 240 / u.h), P = [], to = p => [20 + (p[0] - x0) * m, 20 + (y1 - p[1]) * m]; for (const s of u.segs) P.push({ t: 'l', w: .5, p: (s.t === 'line' ? [s.a, s.b] : s.t === 'poly' ? s.pts : Array.from({ length: 49 }, (_, i) => { let w = s.t === 'circle' ? 2 * Math.PI : s.a1 - s.a0; while (w < 0) w += 2 * Math.PI; w = (s.a0 || 0) + w * i / 48; return [s.o[0] + s.r * Math.cos(w), s.o[1] + s.r * Math.sin(w)]; })).map(to) }); u.bends.forEach(b => { const p = [b.a, b.b].map(to); P.push({ t: 'l', w: .25, dash: [4, 1.5], p }); const v = Math.abs(p[0][0] - p[1][0]) < Math.abs(p[0][1] - p[1][1]), q = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; P.push({ t: 't', x: q[0] - (v ? 1.5 : 0), y: q[1] - (v ? 0 : 1.5), s: `${b.up ? 'nach oben' : 'nach unten'} ${num(b.ang)}° R${num(b.r)}`, z: 5, an: 1, rot: v ? 90 : 0 }); }); return { P, W: 40 + u.w * m, H: 40 + u.h * m }; }

@@ -20,7 +20,7 @@ export function find(list, ref, what) {
   const near = same.map(x => [dist(x.c, ref.c) + (ref.n && x.n ? 5 * dist(x.n, ref.n) : 0), x]).sort((a, b) => a[0] - b[0]);
   if (near[0]?.[0] < 1e-3) return near[0][1].i;
   if (ref.count === list.length && list[ref.i]?.type === ref.type) return ref.i;
-  const ok = near.find(([, x]) => (!ref.d || Math.abs(V.dot(x.d, ref.d)) > .99) && (!(ref.type === 'PLANE') || V.dot(x.n, ref.n) > .99));
+  const ok = near.find(([, x]) => (!ref.d || !(x.d || x.ax) || Math.abs(V.dot(x.d || x.ax.d, ref.d)) > .99) && (!(ref.type === 'PLANE') || V.dot(x.n, ref.n) > .99));
   if (!ok) throw Error(what + ' wurde im geänderten Modell nicht mehr gefunden. Auswahl bitte erneuern.');
   return ok[1].i;
 }

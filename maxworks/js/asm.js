@@ -2,7 +2,7 @@
 // Baugruppe = {kind:'asm', parts:{pid:teil}, comps:[{id,pid,name,t,q,fixed,hidden}], mates:[{id,t,a,b,v,al}]}
 import { V, dist, qmul, qrot, qvec, qnorm, qbetween, find } from './topo.js';
 import { minNorm, jacobian, reduce } from './sketch.js';
-export const MATES = { coin: 'Deckungsgleich', conc: 'Konzentrisch', dist: 'Abstand', par: 'Parallel', perp: 'Senkrecht', ang: 'Winkel', tan: 'Tangential' };
+export const MATES = { coin: 'Deckungsgleich', conc: 'Konzentrisch', dist: 'Abstand', par: 'Parallel', perp: 'Senkrecht', ang: 'Winkel', tan: 'Tangential', gear: 'Zahnrad' };
 const wpt = (c, p) => V.add(qrot(c.w ? qmul(qvec(c.w), c.q) : c.q, p), c.t), wdir = (c, d) => qrot(c.w ? qmul(qvec(c.w), c.q) : c.q, d);
 
 /** Geometrie einer Referenz in Teilkoordinaten: Ebene {n} oder Achse {d}. */
@@ -14,13 +14,13 @@ export function geom(topo, r) {
   if (g.type === 'LINE') return { p: g.a, d: g.d };
   throw Error('Für Verknüpfungen ebene Flächen, Zylinder oder Kanten wählen.');
 }
-export function allowed(a, b) { return a.plane && b.plane ? ['coin', 'dist', 'par', 'perp', 'ang'] : a.plane || b.plane ? ['coin', 'dist', 'par', 'perp', 'ang', ...((a.r || b.r) ? ['tan'] : [])] : ['conc', 'dist', 'par', 'perp', 'ang']; }
+export function allowed(a, b) { return a.plane && b.plane ? ['coin', 'dist', 'par', 'perp', 'ang'] : a.plane || b.plane ? ['coin', 'dist', 'par', 'perp', 'ang', ...((a.r || b.r) ? ['tan'] : [])] : ['conc', 'dist', 'par', 'perp', 'ang', 'gear']; }
 function residuals(doc, parts) {
   const C = Object.fromEntries(doc.comps.map(c => [c.id, c])), R = [], S = 30;
   for (const m of doc.mates) {
-    if (m.off) continue; const a = C[m.a.c], b = C[m.b.c]; if (!a || !b) continue;
+    if (m.off || m.t === 'gear') continue; const a = C[m.a.c], b = C[m.b.c]; if (!a || !b) continue;
     let A = geom(parts[a.pid].topo, m.a), B = geom(parts[b.pid].topo, m.b), x = a, y = b; if (!A.plane && B.plane) { [A, B] = [B, A]; [x, y] = [b, a]; }
-    const dA = () => wdir(x, A.d), dB = () => wdir(y, B.d), off = () => V.add(wpt(y, B.p), wpt(x, A.p), -1), al = m.al || 1;
+    const dA = () => wdir(x, A.d), dB = () => wdir(y, B.d), off = () => V.add(wpt(y, B.p), wpt(x, A.p), -1), al = m.al || (V.dot(dA(), dB()) < 0 ? -1 : 1);
     const vec = f => { for (let i = 0; i < 3; i++) R.push(() => f()[i]); };
     const parallel = () => vec(() => V.add(dB(), dA(), -al).map(q => q * S)), inPlane = () => R.push(() => S * V.dot(dA(), dB()));
     const pp = A.plane && B.plane, pa = A.plane && !B.plane;
@@ -34,9 +34,10 @@ function residuals(doc, parts) {
   }
   return R;
 }
+const held = (h, id) => h instanceof Set ? h.has(id) : h === id;
 const grounded = c => c.fixed;
 function vars(doc, hold) {
-  const L = [], W = []; for (const c of doc.comps) { c.w = [0, 0, 0]; if (grounded(c)) continue; for (let i = 0; i < 3; i++) { L.push([c.t, i]); W.push(c.id === hold ? 1e-3 : 1); } for (let i = 0; i < 3; i++) { L.push([c.w, i]); W.push(2e-3); } }
+  const L = [], W = []; for (const c of doc.comps) { c.w = [0, 0, 0]; if (grounded(c)) continue; for (let i = 0; i < 3; i++) { L.push([c.t, i]); W.push(held(hold, c.id) ? 1e-3 : 1); } for (let i = 0; i < 3; i++) { L.push([c.w, i]); W.push(hold instanceof Set && hold.has(c.id) ? 1e-6 : 2e-3); } }
   return [L, W];
 }
 const fold = doc => { for (const c of doc.comps) { if (c.w && V.len(c.w)) c.q = qnorm(qmul(qvec(c.w), c.q)); delete c.w; } };
@@ -49,7 +50,7 @@ export function solveAsm(doc, parts, hold) {
   }
   doc.comps.forEach((c, i) => { [c.t, c.q] = back[i]; }); void n; return 'Diese Verknüpfungen widersprechen sich.';
 }
-export function dofAsm(doc, parts) { try { const R = residuals(doc, parts), [L] = vars(doc), r = R.length ? reduce(jacobian(R, L), L.length, 1e-4).length : 0; doc.comps.forEach(c => delete c.w); return L.length - r; } catch { doc.comps.forEach(c => delete c.w); return null; } }
+export function dofAsm(doc, parts) { try { const R = residuals(doc, parts), [L] = vars(doc), r = R.length ? reduce(jacobian(R, L), L.length, 1e-4).length : 0; doc.comps.forEach(c => delete c.w); return Math.max(0, L.length - r - doc.mates.filter(m => m.t === 'gear' && !m.off).length); } catch { doc.comps.forEach(c => delete c.w); return null; } }
 const sameOf = (x, m) => [m.a.c, m.b.c].includes(x.a.c) && [m.a.c, m.b.c].includes(x.b.c);
 /** Verknüpfung m setzen. Passt die Ausrichtung nicht, zuerst Achsen desselben Paars umdrehen, dann m selbst. */
 export function tryMate(doc, parts, m) {
@@ -83,7 +84,7 @@ export function merge(doc, parts, dens, explode = 0) {
     put(m.pos, pos, v, c.t); put(m.nor, nor, v, [0, 0, 0]); put(m.lines, lines, ln, c.t);
     for (let i = v; i < v + m.pos.length; i += 3) for (let k = 0; k < 3; k++) { if (pos[i + k] < min[k]) min[k] = pos[i + k]; if (pos[i + k] > max[k]) max[k] = pos[i + k]; }
     for (let i = 0; i < m.idx.length; i++) idx[ix + i] = m.idx[i] + v0;
-    m.faces.forEach(([s, n]) => faces.push([s + ix, n])); m.edges.forEach(([s, n]) => edges.push([s + ln / 3, n])); cols.push([v0, m.pos.length / 3, P.color]);
+    m.faces.forEach(([s, n]) => faces.push([s + ix, n])); m.edges.forEach(([s, n]) => edges.push([s + ln / 3, n])); cols.push([v0, m.pos.length / 3, P.color, ix, m.idx.length, P.mat]);
     const g = (l, i) => { const o = { ...l, i, cid: c0.id, loc: l }; for (const k of ['a', 'b', 'c', 'o']) if (l[k]) o[k] = wpt(c, l[k]); for (const k of ['n', 'd']) if (l[k]) o[k] = wdir(c, l[k]); return o; };
     P.topo.faces.forEach(l => tF.push(g(l, tF.length))); P.topo.edges.forEach(l => tE.push(g(l, tE.length)));
     const w = P.props.vol * dens(c0.pid); vol += P.props.vol; area += P.props.area; mass += w; com = V.add(com, wpt(c, P.props.com), w); solids += P.props.solids; v += m.pos.length; ix += m.idx.length; ln += m.lines.length;
@@ -92,3 +93,30 @@ export function merge(doc, parts, dens, explode = 0) {
 }
 export const refOf = (parts, doc, t, k) => ({ c: t.cid, k, ref: { ...t.loc, count: parts[doc.comps.find(c => c.id === t.cid).pid].topo[k + 's'].length } });
 export const near = dist;
+/* ---------- Bewegung ---------- */
+/** Drehachse einer Komponente aus ihren konzentrischen Verknüpfungen (Weltkoordinaten). */
+export function axisOf(doc, parts, id) { const c = doc.comps.find(c => c.id === id), m = doc.mates.filter(m => !m.off && m.t === 'conc' && (m.a.c === id || m.b.c === id)).sort((a, b) => fixedEnd(doc, b, id) - fixedEnd(doc, a, id))[0]; if (!c || !m) return null; const g = geom(parts[c.pid].topo, m.a.c === id ? m.a : m.b); return { p: wpt(c, g.p), d: wdir(c, g.d) }; }
+const fixedEnd = (doc, m, id) => doc.comps.find(c => c.id === (m.a.c === id ? m.b.c : m.a.c))?.fixed ? 1 : 0;
+export const drivers = (doc, parts) => doc.comps.filter(c => !c.fixed && !c.hidden && axisOf(doc, parts, c.id));
+export function spin(c, ax, w) { const q = qvec(ax.d.map(x => x * w)); c.t = V.add(ax.p, qrot(q, V.add(c.t, ax.p, -1))); c.q = qnorm(qmul(q, c.q)); }
+const refAxis = (doc, parts, r) => { const c = doc.comps.find(c => c.id === r.c), g = geom(parts[c.pid].topo, r); return { p: wpt(c, g.p), d: wdir(c, g.d) }; };
+/** Antrieb um w (rad) drehen, Zahnräder mitnehmen, übrige Verknüpfungen lösen. */
+export function drive(doc, parts, id, w) {
+  const back = doc.comps.map(c => [c.t.slice(), c.q.slice()]), C = i => doc.comps.find(c => c.id === i), ax = axisOf(doc, parts, id); if (!ax) return 'Der Antrieb braucht eine konzentrische Verknüpfung.';
+  const turn = new Map([[id, ax.d.map(x => x * w)]]), Q = [id], keyed = m => !m.off && (m.t === 'ang' || m.t === 'par'); let err = null; spin(C(id), ax, w);
+  while (Q.length) {
+    const i = Q.shift(), v = turn.get(i);
+    for (const m of doc.mates) if (m.t === 'gear' && !m.off && (m.a.c === i || m.b.c === i)) {
+      const me = m.a.c === i ? m.a : m.b, o = m.a.c === i ? m.b : m.a, A = refAxis(doc, parts, me), B = refAxis(doc, parts, o), k = (m.a.c === i ? m.v : 1 / m.v) * (m.in ? 1 : -1), s = V.dot(v, A.d) * k * (V.dot(A.d, B.d) < 0 ? -1 : 1); if (turn.has(o.c)) { if (Math.abs(V.dot(turn.get(o.c), B.d) - s) > 1e-9) err = 'Das Getriebe blockiert: Die Übersetzungen passen nicht zusammen.'; continue; } if (C(o.c).fixed) { err = 'Ein Zahnrad ist fixiert.'; continue; }
+      turn.set(o.c, B.d.map(x => x * s)); spin(C(o.c), B, s); Q.push(o.c);
+    }
+    // Fest verbundene Teile (gleiche Achse und Winkel verknüpft) drehen mit
+    for (const m of doc.mates) if (keyed(m) && (m.a.c === i || m.b.c === i)) { const o = m.a.c === i ? m.b.c : m.a.c, c = C(o), a2 = c && !c.fixed && !turn.has(o) && axisOf(doc, parts, o); if (a2 && V.len(V.cross(a2.d, V.norm(v))) < 1e-6 && V.len(V.cross(V.add(a2.p, axisOf(doc, parts, i).p, -1), a2.d)) < 1e-4) { turn.set(o, v); spin(c, { p: a2.p, d: V.norm(v) }, V.len(v)); Q.push(o); } }
+  }
+  if (!err) err = solveAsm(doc, parts, new Set(turn.keys())); if (err) doc.comps.forEach((c, i) => { [c.t, c.q] = back[i]; }); return err;
+}
+/** Zahnteilung ausrichten: Zahn von a steht in der Lücke von b. ga/gb: {z} mit Zahn 0 auf der lokalen Achse x. */
+export function meshTeeth(doc, parts, m, ga, gb) {
+  const a = doc.comps.find(c => c.id === m.a.c), b = doc.comps.find(c => c.id === m.b.c), A = refAxis(doc, parts, m.a), B = refAxis(doc, parts, m.b), w = A.d, L = V.add(B.p, A.p, -1), dir = V.norm(V.add(L, w, -V.dot(L, w))), T = 2 * Math.PI, ang = (from, to) => Math.atan2(V.dot(V.cross(from, to), w), V.dot(from, to));
+  const ua = ang(wdir(a, ga.x), dir) * ga.z / T, ub = ang(wdir(b, gb.x), dir.map(x => -x)) * gb.z / T; let k = ub + ua - .5; k -= Math.round(k); const mv = b.fixed ? a : b, z = b.fixed ? ga.z : gb.z; if (!mv.fixed) spin(mv, { p: b.fixed ? A.p : B.p, d: w }, k * T / z);
+}
