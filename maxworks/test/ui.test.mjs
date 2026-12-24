@@ -1,13 +1,13 @@
-// node maxworks/test/ui.test.mjs <a|b|c> [screenshot-ordner]   (Playwright + Chromium nötig; Teile laufen unabhängig)
+// node maxworks/test/ui.test.mjs <a|b|c|d|e|f> [screenshot-ordner]   (Playwright + Chromium nötig; Teile laufen unabhängig)
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = new URL('..', import.meta.url), types = { html: 'text/html', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm' }, part = process.argv[2] || 'a', shots = process.argv[3],
+const root = new URL('..', import.meta.url), types = { html: 'text/html', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm', woff: 'font/woff' }, part = process.argv[2] || 'a', shots = process.argv[3],
   csp = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https:; connect-src 'self'";
 const srv = createServer(async (q, r) => { const p = q.url.split('?')[0]; try { const b = await readFile(new URL('.' + (p === '/' ? '/index.html' : p), root)); r.writeHead(200, { 'content-type': types[p.split('.').pop()] || 'text/html', 'content-security-policy': csp }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(0);
-const br = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }), pg = await br.newPage({ viewport: { width: 1440, height: 860 }, acceptDownloads: true }), errs = [];
+const br = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }), pg = await br.newPage({ viewport: { width: 1440, height: 860 }, acceptDownloads: true }), errs = []; pg.setDefaultTimeout(12000);
 await pg.route(/googleapis|gstatic/, r => r.abort()); pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && !/ERR_FAILED|404/.test(m.text()) && errs.push(m.text()));
 const shot = n => shots && pg.screenshot({ path: `${shots}/${n}.png` }), sleep = t => pg.waitForTimeout(t);
 const idle = async () => { await sleep(150); await pg.waitForFunction(() => document.getElementById('stmsg').textContent === 'Bereit'); await sleep(450); };
@@ -79,6 +79,55 @@ await t('Zurücksetzen, Skizze verwerfen, Speichern und Öffnen', async () => {
   const v = await vol(); await pg.click('.row:has-text("Aufsatz1")', { button: 'right' }); await pg.click('#menu >> text=Bis hier zurücksetzen'); await idle(); assert.ok(await vol() > v); await pg.click('.row:has-text("Aufsatz1")', { button: 'right' }); await pg.click('#menu >> text=Ans Ende rollen'); await idle(); near(await vol(), v);
   await pg.dblclick('.row:has-text("Skizze1")'); await idle(); await pg.keyboard.press('c'); await clk(5, 5); await clk(9, 5); await pg.click('.pmh .nope'); await idle(); near(await vol(), v);
   const [d] = await Promise.all([pg.waitForEvent('download'), pg.keyboard.press('Control+s')]), f = await d.path(); await blank(); await pg.keyboard.press('Escape'); await pg.setInputFiles('#fopen', { name: 'x.maxworks.json', mimeType: 'application/json', buffer: await readFile(f) }); await idle(); near(await vol(), v);
+});
+}
+if (part === 'd') {
+await t('Beispielbaugruppe', async () => { await pg.click('#file button[title=Neu]'); await pg.click('.dlg >> text=Beispiel Baugruppe'); await idle(); assert.equal(await pg.evaluate(() => __mw.res.props.solids), 6); assert.match(await pg.textContent('#panel'), /5 Freiheitsgrade/); await shot('10-baugruppe'); });
+await t('Kollision, Stückliste, Explosion, Zeichnung, STEP', async () => {
+  await rib('Kollision'); await pg.waitForSelector('.dlg >> text=Keine Überschneidungen'); await pg.keyboard.press('Escape'); await rib('Stückliste'); assert.match(await pg.textContent('.dlg table'), /Zylinderschraube M8×254/); await shot('11-stueckliste'); await pg.keyboard.press('Escape');
+  await rib('Explosionsansicht'); await sleep(500); await shot('12-explosion'); await rib('Explosionsansicht'); await tabs('Auswerten'); await rib('Zeichnung'); await pg.waitForSelector('.sheet svg'); await shot('13-zeichnung'); await pg.keyboard.press('Escape'); await rib('Exportieren'); const [x] = await Promise.all([pg.waitForEvent('download'), pg.click('.dlg .btn.pri')]); assert.equal((await readFile(await x.path(), 'utf8')).match(/MANIFOLD_SOLID_BREP\(/g).length, 6); await tabs('Baugruppe');
+});
+await t('Teil ziehen, Verknüpfung hält', async () => { await pg.keyboard.press('1'); await sleep(500); await pg.evaluate(() => { const d = __mw.doc; d.mates = d.mates.filter(m => m.id !== 'm3'); }); await pg.keyboard.press('7'); await sleep(500); const a = await p3(46, 13.4, -18), b = [a[0] + 30, a[1] - 80], y = await pg.evaluate(() => __mw.doc.comps[2].t); await pg.mouse.move(...a); await pg.mouse.down(); await pg.mouse.move(b[0], b[1], { steps: 6 }); await pg.mouse.up(); await idle(); const z = await pg.evaluate(() => __mw.doc.comps[2].t); assert.ok(z[1] > y[1] + 10, z); near(z[0], 46); near(z[2], -18); });
+await t('Neue Baugruppe: Normteile einfügen und verknüpfen', async () => {
+  await pg.click('#file button[title=Neu]'); await pg.click('.dlg >> text=Leere Baugruppe'); await idle(); const ins = async (t, z) => { await rib('Normteil einfügen'); await pg.selectOption('#tb_t', t); await pg.selectOption('#tb_z', z); await pg.click('.dlg .btn.pri'); await idle(); }; await ins('nut', 'M8'); await ins('washer', 'M8'); assert.equal(await pg.evaluate(() => __mw.doc.comps.length), 2);
+  const face = (c, f) => pg.evaluate(([c, f]) => { const T = __mw.res.topo.faces, id = __mw.doc.comps[c].id; const k = T.find(t => t.cid === id && (f === 'zyl' ? t.type === 'CYLINDRE' && t.r < 5 : t.type === 'PLANE' && t.n[1] > .9)); __mw.pickFace(k.i); }, [c, f]);
+  await pg.keyboard.press('m'); await sleep(200); await face(0, 'zyl'); await face(1, 'zyl'); await sleep(200); assert.match(await pg.textContent('#panel'), /Konzentrisch/); await shot('14-verknuepfung'); await pg.keyboard.press('Enter'); await idle(); await pg.keyboard.press('m'); await sleep(200); await face(0, 'top'); await face(1, 'top'); await sleep(200); await pg.click('.pmh .yes'); await idle();
+  const t2 = await pg.evaluate(() => __mw.res.props.max[1]); near(t2, 6.8 + 1.6); assert.match(await pg.textContent('#panel'), /1 Freiheitsgrad/); await pg.keyboard.press('Control+z'); await idle(); assert.equal(await pg.evaluate(() => __mw.doc.mates.length), 1); await pg.keyboard.press('Control+y'); await idle();
+});
+await t('Teil in Baugruppe bearbeiten, Neuladen', async () => { await pg.dblclick('.row:has-text("Scheibe M8-1")'); await idle(); assert.match(await pg.textContent('#docname'), /›/); await pg.dblclick('.row:has-text("Scheibe") >> nth=1'); await idle(); await pg.fill('#pm_depth', '4'); await idle(); await pg.keyboard.press('Enter'); await idle(); await pg.click('text=Zurück zur Baugruppe'); await idle(); near(await pg.evaluate(() => __mw.res.props.max[1]), 10.8); await sleep(400); await pg.reload(); await pg.waitForSelector('#load', { state: 'detached', timeout: 60000 }); await idle(); near(await pg.evaluate(() => __mw.res.props.max[1]), 10.8); });
+}
+if (part === 'e') {
+await t('Variablen in Maßen und Features, Konfigurationen', async () => {
+  await blank(); await rib('Variablen'); await pg.fill('.v input >> nth=0', 'Breite'); await pg.fill('.v input >> nth=1', '60'); await pg.click('text=Variable hinzufügen'); await pg.fill('.v >> nth=1 >> input >> nth=0', 'Tiefe'); await pg.fill('.v >> nth=1 >> input >> nth=1', 'Breite/3'); await shot('15-variablen'); await pg.click('.dlg .btn.pri'); await idle();
+  await pick('Ebene oben'); await pg.keyboard.press('z'); await clk(0, 0); await clk(33, 21); await pg.keyboard.press('d'); await clk(10, -21); await clk(0, -30); await type('Breite'); await clk(30, 8); await clk(48, 5); await type('Breite/2'); await feats('Aufsatz austragen'); await pg.fill('#pm_depth', 'Tiefe'); await idle(); await pg.keyboard.press('Enter'); await idle(); near(await vol(), 60 * 30 * 20);
+  await rib('Konfigurationen'); await pg.click('.dlg .btn.pri'); await idle(); await rib('Variablen'); await pg.fill('.v input >> nth=1', '90'); await pg.click('.dlg .btn.pri'); await idle(); near(await vol(), 90 * 45 * 30); await pg.selectOption('#cfg_s', '0'); await idle(); near(await vol(), 36000);
+});
+await t('Text auf Fläche, Formschräge, Bis Fläche, Skalieren', async () => {
+  await clk3(5, 20, 5); await rib('Text'); await idle(); await pg.fill('#pm_text', 'Max'); await idle(); await shot('16-text'); await pg.keyboard.press('Enter'); await idle(); near(await pg.evaluate(() => __mw.res.props.max[1]), 21); await rib('Skalieren'); await idle(); await pg.fill('#pm_k', '2'); await idle(); await pg.keyboard.press('Enter'); await idle(); near(await pg.evaluate(() => __mw.res.props.max[1]), 42);
+  await blank(); await pick('Ebene oben'); await pg.keyboard.press('z'); await clk(0, 0); await clk(30, 20); await feats('Aufsatz austragen'); await pg.fill('#pm_ta', '5'); await idle(); await pg.keyboard.press('Enter'); await idle(); assert.ok(await vol() < 60 * 40 * 20 - 100); await rib('Formschräge'); await idle(); await pg.click('.quick >> text=oben'); await idle(); await clk3(0, 8, 19.3); await idle(); await pg.click('.pmh .yes'); await idle(); assert.deepEqual(await pg.evaluate(() => __mw.res.errors), {});
+  await pick('Ebene oben'); await pg.keyboard.press('c'); await clk(40, 0); await clk(44, 0); await feats('Aufsatz austragen'); await pg.selectOption('#pm_end', 'face'); await idle(); await clk3(0, 20, 0); await idle(); await shot('17-bisflaeche'); await pg.click('.pmh .yes'); await idle(); assert.equal(await pg.evaluate(() => __mw.res.props.solids), 2); near(await pg.evaluate(() => __mw.res.props.max[1]), 20);
+});
+await t('Spline und Offset in der Skizze, Dünnwand', async () => {
+  await blank(); await pick('Ebene vorne'); await pg.keyboard.press('b'); for (const p of [[30, 0], [0, 25], [-30, 0], [0, -20]]) await clk(...p); await shot('18-spline'); await clk(30, 0); assert.equal(await loops(), 1); await pg.keyboard.press('r'); await clk(40, -20); await clk(70, 20); await pg.keyboard.press('w'); await sleep(100); await clk(40, 0); assert.equal(await loops(), 3); await feats('Aufsatz austragen'); await pg.keyboard.press('Enter'); await idle(); assert.deepEqual(await pg.evaluate(() => __mw.res.errors), {}); assert.equal(await pg.evaluate(() => __mw.res.props.solids), 2);
+  await blank(); await pick('Ebene vorne'); await pg.keyboard.press('b'); for (const p of [[-30, 0], [0, 10], [30, 0]]) await clk(...p); await pg.keyboard.press('Escape'); assert.match(await loops(), /offene/); await pg.keyboard.press('Control+z'); await idle(); await pg.keyboard.press('l'); for (const p of [[-30, 5], [10, 5], [10, 30]]) await clk(...p); await pg.keyboard.press('Escape'); await feats('Aufsatz austragen'); await pg.click('#pm_thin'); await idle(); await pg.click('.pmh .yes'); await idle(); near(await vol(), 65 * 2 * 20);
+});
+await t('Drei Leisten im Bild', async () => { await tabs('Skizze'); await shot('19-skizzenleiste'); });
+}
+if (part === 'f') {
+const save = async () => { const [x] = await Promise.all([pg.waitForEvent('download'), pg.keyboard.press('Control+s')]); return x.path(); };
+const open = async (p, ins) => { const buf = await readFile(p); await pg.setInputFiles('#fopen', { name: 'x.maxworks.json', mimeType: 'application/json', buffer: buf }); await idle(); void ins; };
+await t('Teil speichern, Baugruppe daraus, Datei einfügen', async () => {
+  await pg.click('#file button[title=Neu]'); await pg.click('.dlg >> text=Beispiel Flansch'); await idle(); const v = await vol(), f = await save(); await pg.click('#file button[title=Neu]'); await pg.click('.dlg >> text=Baugruppe aus diesem Teil'); await idle(); near(await vol(), v);
+  await pg.keyboard.press('i'); const [c] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('.dlg >> text=Aus Datei')]); await c.setFiles({ name: 'f.maxworks.json', mimeType: 'application/json', buffer: await readFile(f) }); await idle(); assert.equal(await pg.evaluate(() => __mw.doc.comps.length + '/' + Object.keys(__mw.doc.parts).length), '2/1'); near(await vol(), 2 * v);
+});
+await t('Baugruppe speichern und öffnen', async () => { await pg.click('#file button[title=Neu]'); await pg.click('.dlg >> text=Beispiel Baugruppe'); await idle(); const v = await vol(), f = await save(); await blank(); await open(f); assert.equal(await pg.evaluate(() => __mw.doc.mates.length), 10); near(await vol(), v); });
+await t('Messen und Schnitt in der Baugruppe', async () => {
+  await tabs('Auswerten'); await rib('Messen'); const F = (c, z) => pg.evaluate(([c, z]) => { const T = __mw.res.topo.faces; __mw.pickFace(T.find(t => t.cid === c && t.type === 'PLANE' && Math.abs(t.n[2] - z) < .01).i); }, [c, z]); await F('k1', 1); await F('k2', 1); await sleep(300); assert.match(await pg.textContent('#panel'), /43,863/); await pg.keyboard.press('Escape'); await rib('Schnittansicht'); await sleep(300); await shot('20-schnitt'); await rib('Schnittansicht');
+});
+await t('Material, Ausblenden, Verknüpfung ändern und unterdrücken, Kopie, Löschen', async () => {
+  await tabs('Baugruppe'); await pg.click('.row:has-text("Welle-1")', { button: 'right' }); await pg.click('#menu >> text=Material des Teils'); await pg.selectOption('#m_m', { index: 2 }); await pg.click('.dlg .btn.pri'); await idle(); assert.notEqual(await pg.evaluate(() => __mw.doc.parts.p2.material), 'stahl');
+  await pg.dblclick('.row:has-text("Abstand 42")'); await idle(); await pg.fill('#mt_v', '30'); await sleep(400); await pg.keyboard.press('Enter'); await idle(); near(await pg.evaluate(() => __mw.res.props.max[2]), 50 - 2); const n = await pg.evaluate(() => __mw.res.props.solids); await pg.click('.row:has-text("Schraube-1") .eye'); await idle(); assert.equal(await pg.evaluate(() => __mw.res.props.solids), n - 1);
+  await pg.click('.row:has-text("Schraube-2")'); await rib('Kopieren'); await idle(); assert.equal(await pg.evaluate(() => __mw.doc.comps.length), 7); await shot('21-kopie'); await pg.keyboard.press('Delete'); await idle(); assert.equal(await pg.evaluate(() => __mw.doc.comps.length), 6); await pg.click('.row:has-text("Abstand 30")', { button: 'right' }); await pg.click('#menu >> text=Unterdrücken'); await idle(); assert.match(await pg.textContent('#panel'), /6 Freiheitsgrade/);
 });
 }
 await t('Keine Skriptfehler', () => assert.deepEqual(errs, []));

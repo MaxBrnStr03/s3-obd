@@ -65,7 +65,8 @@ export class View {
   face(f, pts) { this.fitTo(quat(f.n, f.y), pts?.length ? pts : this.corners()); }
   /* Inhalt */
   clear(g) { for (const o of [...g.children]) { g.remove(o); o.geometry?.dispose(); o.material?.dispose(); } this.dirty = true; }
-  geo(m) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.pos, 3)); g.setAttribute('normal', new T.BufferAttribute(m.nor, 3)); g.setIndex(new T.BufferAttribute(m.idx, 1)); return g; }
+  geo(m) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.pos, 3)); g.setAttribute('normal', new T.BufferAttribute(m.nor, 3)); g.setIndex(new T.BufferAttribute(m.idx, 1));
+    if (m.cols) { const c = new Float32Array(m.pos.length), k = new T.Color(); for (const [s, n, hex] of m.cols) { k.set(hex); for (let i = s; i < s + n; i++) k.toArray(c, i * 3); } g.setAttribute('color', new T.BufferAttribute(c, 3)); } return g; }
   fat(arr, color, w, top) {
     const l = new T.LineSegments2(new T.LineSegmentsGeometry().setPositions(arr), new T.LineMaterial({ color, linewidth: w, depthTest: !top, transparent: !!top, clippingPlanes: this.clip ? [this.clip] : [] })); l.renderOrder = top ? 5 : 1; return l;
   }
@@ -74,7 +75,7 @@ export class View {
     if (!m) return; const cp = this.clip ? [this.clip] : [], s = this.style, ink = this.dark && (this.ghost || s === 'wire' || s === 'hidden') ? 0xd5dbe3 : 0x20262e;
     if (s !== 'wire') {
       const geo = this.geo(m), o = { polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 40, clippingPlanes: cp, ...(this.ghost && { transparent: true, opacity: .4 }) };
-      const front = s === 'hidden' ? new T.MeshBasicMaterial({ color: this.dark ? 0x20252c : 0xffffff, ...o }) : new T.MeshStandardMaterial({ color: this.color, metalness: .15, roughness: .55, ...o });
+      const front = s === 'hidden' ? new T.MeshBasicMaterial({ color: this.dark ? 0x20252c : 0xffffff, ...o }) : new T.MeshStandardMaterial({ color: m.cols ? 0xffffff : this.color, vertexColors: !!m.cols, metalness: .15, roughness: .55, ...o });
       g.add(new T.Mesh(geo, front)); if (this.clip) {
         // Schnittfläche: Rückseiten minus Vorderseiten im Stencil, dann Ebene füllen
         const st = (side, op) => { const m = new T.Mesh(geo.clone(), new T.MeshBasicMaterial({ side, clippingPlanes: cp, depthWrite: false, depthTest: false, colorWrite: false, stencilWrite: true, stencilFunc: T.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op })); m.renderOrder = -2; return m; };
@@ -100,8 +101,9 @@ export class View {
   }
   setMarks(g, items, color) {
     this.clear(this.g[g]); const m = this.r?.mesh;
+    const F = items.filter(it => it.k === 'face' && m?.faces[it.i]);
+    if (F.length) { const n = F.reduce((t, it) => t + m.faces[it.i][1], 0), idx = new Uint32Array(n); let o = 0; for (const it of F) { const [s, c] = m.faces[it.i]; idx.set(m.idx.subarray(s, s + c), o); o += c; } const geo = this.geo({ ...m, cols: null, idx }); this.g[g].add(new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity: g === 'sel' ? .55 : .3, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, clippingPlanes: this.clip ? [this.clip] : [] }))); }
     for (const it of items) {
-      if (it.k === 'face' && m?.faces[it.i]) { const [s, c] = m.faces[it.i], geo = this.geo({ ...m, idx: m.idx.slice(s, s + c) }); this.g[g].add(new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity: g === 'sel' ? .55 : .3, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, clippingPlanes: this.clip ? [this.clip] : [] }))); }
       if (it.k === 'edge' && m?.edges[it.i]) { const [s, c] = m.edges[it.i]; this.g[g].add(this.fat(m.lines.slice(s * 3, (s + c) * 3), color, 4, true)); }
     }
   }

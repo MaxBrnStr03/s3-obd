@@ -1,14 +1,8 @@
 // Geometriekern: wertet den Feature-Baum mit OpenCascade (über replicad) aus.
 import * as R from '../vendor/replicad.js';
-import { profile, path } from './sketch.js';
+import { profile, path, chainsOf, offsetSegs } from './sketch.js';
 
-const V = {
-  add: (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k],
-  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
-  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-  len: a => Math.hypot(...a), norm: a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); },
-};
-const dist = (a, b) => V.len(V.add(a, b, -1));
+import { V, dist, find } from './topo.js';
 const tup = v => v.toTuple ? v.toTuple() : v;
 export function frameOf(n, c) {
   n = V.norm(n).map(x => Math.abs(x) < 1e-12 ? 0 : x);
@@ -34,37 +28,35 @@ function edgeInfo(e, i) {
 function faceInfo(f, i) {
   const g = { i, type: f.geomType, c: tup(f.center), area: R.measureArea(f) };
   try { g.n = V.norm(tup(f.normalAt())); } catch { g.n = [0, 0, 1]; }
+  if (g.type === 'CYLINDRE') { const e = f.edges.find(e => e.geomType === 'CIRCLE'); if (e) { const k = edgeInfo(e, 0); g.ax = { o: k.o, d: k.n, r: k.r }; g.r = k.r; } }
   return g;
 }
 const topo = st => st.topo ||= { faces: st.shape ? st.shape.faces.map(faceInfo) : [], edges: st.shape ? st.shape.edges.map(edgeInfo) : [] };
-function find(list, ref, what) {
-  const same = list.filter(x => x.type === ref.type);
-  const near = same.map(x => [dist(x.c, ref.c) + (ref.n && x.n ? 5 * dist(x.n, ref.n) : 0), x]).sort((a, b) => a[0] - b[0]);
-  if (near[0]?.[0] < 1e-3) return near[0][1].i;
-  if (ref.count === list.length && list[ref.i]?.type === ref.type) return ref.i;
-  const ok = near.find(([, x]) => (!ref.d || Math.abs(V.dot(x.d, ref.d)) > .99) && (!(ref.type === 'PLANE') || V.dot(x.n, ref.n) > .99));
-  if (!ok) throw Error(what + ' wurde im geänderten Modell nicht mehr gefunden. Auswahl bitte erneuern.');
-  return ok[1].i;
-}
 
 /* ---- Bausteine ---- */
+const penOf = segs => { const p = R.draw(segs[0].p); for (const g of segs) { if (g.t === 'line') p.lineTo(g.q); else if (g.t === 'bez') g.bz.forEach(([a, b, c]) => p.cubicBezierCurveTo(c, a, b)); else p.threePointsArcTo(g.q, g.m); } return p.close(); };
+/** Dünnwandiges Profil: Wand innen an geschlossener Kontur, mittig an offener. */
+function thinDrawing(sk, w) {
+  pos(w, 'Die Wandstärke'); const c = chainsOf(sk);
+  if (c.length === 1 && !c[0].closed) {
+    const L = offsetSegs(c[0].segs, w / 2, false), Q = offsetSegs(c[0].segs, -w / 2, false).reverse().map(g => ({ ...g, p: g.q, q: g.p }));
+    return penOf([...L, { t: 'line', p: L.at(-1).q, q: Q[0].p }, ...Q, { t: 'line', p: Q.at(-1).q, q: L[0].p }]);
+  }
+  const d = drawing(sk), i = d.offset(-w); return d.cut(i);
+}
 function drawing(sk) {
   let d = null;
   for (const l of profile(sk)) {
     let x;
     if (l.circle) x = R.drawCircle(l.circle.r).translate(...l.circle.o);
-    else {
-      const p = R.draw(l.segs[0].p);
-      l.segs.forEach(g => g.t === 'line' ? p.lineTo(g.q) : p.threePointsArcTo(g.q, g.m));
-      x = p.close();
-    }
+    else x = penOf(l.segs);
     d = !d ? x : l.depth % 2 ? d.cut(x) : d.fuse(x);
   }
   return d;
 }
 function wire3(f, c) {
   if (c.circle) return R.assembleWire([R.makeCircle(c.circle.r, to3(f, c.circle.o), f.n)]);
-  return R.assembleWire(c.segs.map(g => g.t === 'line' ? R.makeLine(to3(f, g.p), to3(f, g.q)) : R.makeThreePointArc(to3(f, g.p), to3(f, g.m), to3(f, g.q))));
+  return R.assembleWire(c.segs.flatMap(g => g.t === 'bez' ? g.bz.map(([a, b, e], i) => R.makeBezierCurve([i ? g.bz[i - 1][2] : g.p, a, b, e].map(p => to3(f, p)))) : g.t === 'line' ? R.makeLine(to3(f, g.p), to3(f, g.q)) : R.makeThreePointArc(to3(f, g.p), to3(f, g.m), to3(f, g.q))));
 }
 const diag = st => { if (!st.shape) return 1000; const [a, b] = st.shape.boundingBox.bounds; return dist(a, b) + V.len(a) + V.len(b) + 10; };
 const pos = (v, n) => { if (!(v > 0)) throw Error(n + ' muss größer als 0 sein.'); return v; };
@@ -133,8 +125,17 @@ const OPS = {
     let h = 0, d;
     if (f.end === 'through') { d = big * dir; if (!cut) throw Error('„Durch alles“ gibt es nur beim Schnitt.'); }
     else if (f.end === 'both') { h = -big; d = 2 * big; }
-    else { d = pos(f.depth, 'Die Tiefe') * dir; if (f.end === 'mid') h = -d / 2; }
-    const dr = drawing(sk), s = dr.sketchOnPlane(plane(fr, h)).extrude(d);
+    else if (f.end === 'face') {
+      if (!f.toFace) throw Error('Die Zielfläche wählen.'); const g = topo(st).faces[find(topo(st).faces, f.toFace, 'Die Zielfläche')];
+      if (g.type !== 'PLANE' || Math.abs(V.dot(g.n, fr.n)) < .9999) throw Error('Die Zielfläche muss eben und parallel zur Skizze sein.');
+      d = V.dot(V.add(g.c, fr.o, -1), fr.n); if (Math.abs(d) < 1e-6) throw Error('Die Zielfläche liegt in der Skizzenebene.');
+    } else { d = pos(f.depth, 'Die Tiefe') * dir; if (f.end === 'mid') h = -d / 2; }
+    const dr = f.thin ? thinDrawing(sk, f.tw) : drawing(sk); let s = dr.sketchOnPlane(plane(fr, h)).extrude(d);
+    if (f.ta) {
+      const side = s.faces.filter(q => Math.abs(V.dot(V.norm(tup(q.normalAt())), fr.n)) < 1e-3);
+      try { s = s.draft(f.ta * Math.sign(d), q => q.when(({ element }) => side.some(x => x.isSame(element))), plane(fr)); } catch { s = null; }
+      if (!s || !(vol(s) > 1e-9)) throw Error('Formschräge nicht möglich. Kleineren Winkel wählen.');
+    }
     return [{ op: f.op, s }];
   },
   revolve(st, f) {
@@ -177,6 +178,18 @@ const OPS = {
     if (!r || !(vol(r) > 1e-9) || Math.abs(vol(r) - v0) < 1e-6) throw Error('Wandung nicht möglich. Kleinere Wandstärke wählen.');
     st.shape = r;
   },
+  draft(st, f) {
+    if (!st.shape) throw Error('Es gibt noch keinen Körper.'); if (!f.faces?.length) throw Error('Mindestens eine Fläche wählen.');
+    const p = getFrame(st, f.plane), all = st.shape.faces, sel = f.faces.map(r => all[find(topo(st).faces, r, 'Eine Fläche')]); let r;
+    try { r = st.shape.draft((f.flip ? -1 : 1) * pos(f.angle, 'Der Winkel'), q => q.when(({ element }) => sel.some(x => x.isSame(element))), plane(p)); } catch { r = null; }
+    if (!r || !(vol(r) > 1e-9)) throw Error('Formschräge nicht möglich. Kleineren Winkel oder andere Flächen wählen.'); st.shape = r;
+  },
+  scale(st, f) { if (!st.shape) throw Error('Es gibt noch keinen Körper.'); st.shape = st.shape.clone().scale(pos(f.k, 'Der Faktor'), [0, 0, 0]); },
+  text(st, f) {
+    const fr = getFrame(st, f.plane), t = String(f.text || '').trim(); if (!t) throw Error('Einen Text eingeben.');
+    let d = R.drawText(t, { fontSize: pos(f.size, 'Die Schrifthöhe') / .727 }); const [a, b] = d.boundingBox.bounds; d = d.translate(-(a[0] + b[0]) / 2, -(a[1] + b[1]) / 2).rotate(f.rot || 0, [0, 0]).translate(f.px || 0, f.py || 0);
+    const h = pos(f.depth, 'Die Tiefe'), cut = f.op === 'cut', s = d.sketchOnPlane(plane(fr, cut ? .01 : -.01)).extrude(cut ? -h - .01 : h + .01); return [{ op: f.op, s }];
+  },
   lpattern(st, f) {
     const t = pickedTools(st, f.feats), a = getAxis(st, f.dir), k = f.flip ? -1 : 1, out = [], n2 = f.two ? f.n2 : 1, b = f.two ? getAxis(st, f.dir2) : a;
     for (let i = 0; i < f.n; i++) for (let j = 0; j < n2; j++) if (i || j) for (const x of t)
@@ -214,7 +227,7 @@ function props(shape) {
 }
 
 let cache = [], last = null;
-export async function init(loadOC, wasm) { R.setOC(await loadOC(wasm ? { wasmBinary: wasm } : {})); }
+export async function init(loadOC, wasm, font) { R.setOC(await loadOC(wasm ? { wasmBinary: wasm } : {})); if (font) await R.loadFont(font, 'default', true); }
 const blank = () => ({ key: '', shape: null, sk: {}, frames: {}, tools: {}, errors: {} });
 
 async function step(prev, f) {
@@ -245,19 +258,45 @@ export async function build({ features, preview }) {
   }
   return out;
 }
+/* ---- Baugruppen ---- */
+const lib = {}, moved = (sh, { t, q }) => { const a = 2 * Math.atan2(Math.hypot(q[0], q[1], q[2]), q[3]); let s = sh.clone(); if (a > 1e-9) s = s.rotate(a * 180 / Math.PI, [0, 0, 0], V.norm(q.slice(0, 3))); return s.translate(t); };
+/** Teile einer Baugruppe berechnen; nur geänderte Teile werden neu gebaut und zurückgegeben. */
+export async function asmParts({ parts, have }) {
+  const out = {};
+  for (const pid in parts) {
+    const key = JSON.stringify(parts[pid]);
+    if (lib[pid]?.key !== key) { const r = await build({ features: parts[pid] }); lib[pid] = { key, shape: last.shape, r: { mesh: r.mesh, topo: r.topo, props: r.props, errors: r.errors } }; }
+    else if (have.includes(pid)) continue;
+    out[pid] = lib[pid].r;
+  }
+  return out;
+}
+/** Aktuelle Lage der Komponenten als Modell für Export, Zeichnung und Messen setzen. */
+function placed(comps) { const L = comps.filter(c => lib[c.pid]?.shape).map(c => ({ ...c, s: moved(lib[c.pid].shape, c) })); if (!L.length) throw Error('Die Baugruppe ist leer.'); return L; }
+const setAsm = comps => { if (!comps) return null; const L = placed(comps); last = { shape: L.length > 1 ? R.makeCompound(L.map(c => c.s.clone())) : L[0].s.clone() }; return L; };
+export function interference({ comps }) {
+  const L = placed(comps), B = L.map(c => c.s.boundingBox.bounds), out = [];
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    if ([0, 1, 2].some(k => B[i][0][k] > B[j][1][k] - 1e-6 || B[j][0][k] > B[i][1][k] - 1e-6)) continue;
+    let v = 0; try { v = vol(L[i].s.intersect(L[j].s)); } catch { v = 0; } if (v > 1e-3) out.push({ a: L[i].id, b: L[j].id, vol: v });
+  }
+  return out;
+}
 export function measure({ a, b }) {
-  if (!last?.shape) return null;
-  const g = r => (r.k === 'face' ? last.shape.faces : last.shape.edges)[r.i];
+  const g = r => { const s = r.at ? moved(lib[r.at.pid].shape, r.at) : last?.shape; return (r.k === 'face' ? s.faces : s.edges)[r.i]; };
   return R.measureDistanceBetween(g(a), g(b));
 }
-export async function exportAs({ fmt, zup, q = 1, name }) {
+export async function exportAs({ fmt, zup, q = 1, name, comps }) {
+  const L = setAsm(comps);
   if (!last?.shape) throw Error('Es gibt noch keinen Körper zum Exportieren.');
+  if (L && fmt === 'step') { const b = R.exportSTEP(L.map(c => ({ shape: zup ? c.s.rotate(90, [0, 0, 0], [1, 0, 0]) : c.s, name: c.name, color: c.color })), { unit: 'MM', modelUnit: 'MM' }); return new Uint8Array(await b.arrayBuffer()); }
   let s = last.shape.clone(); if (zup) s = s.rotate(90, [0, 0, 0], [1, 0, 0]);
   const blob = fmt === 'step' ? R.exportSTEP([{ shape: s, name: name || 'MaxWorks' }], { unit: 'MM', modelUnit: 'MM' }) : s.blobSTL({ tolerance: .05 * q, angularTolerance: .2 * q, binary: true });
   return new Uint8Array(await blob.arrayBuffer());
 }
 /** Projektionen für die Zeichnungsableitung. */
-export function project() {
+export function project({ comps } = {}) {
+  setAsm(comps);
   if (!last?.shape) throw Error('Es gibt noch keinen Körper.');
   const S = last.shape, box = S.boundingBox.bounds;
   const cam = { front: [[0, 0, 1], [1, 0, 0]], top: [[0, 1, 0], [1, 0, 0]], left: [[-1, 0, 0], [0, 0, 1]], iso: [[1, .9, 1], [1, 0, -1]] };
@@ -266,4 +305,4 @@ export function project() {
   for (const k in cam) { const r = R.makeProjectedEdges(S, new R.ProjectionCamera([0, 0, 0], cam[k][0], cam[k][1]), k !== 'iso'); out[k] = { vis: lines(r.visible), hid: lines(r.hidden || []) }; }
   return { views: out, box };
 }
-export const API = { build, measure, exportAs, project };
+export const API = { build, asmParts, interference, measure, exportAs, project };

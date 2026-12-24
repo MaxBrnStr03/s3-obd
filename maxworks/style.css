@@ -13,6 +13,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-
 #ribbon{display:flex;background:var(--panel);padding:5px 8px;overflow-x:auto;min-height:78px;scrollbar-width:thin}
 #ribbon .grp{display:flex;flex:none;border-right:1px solid var(--line);padding:0 5px}#ribbon .grp:last-child{border:0}
 #ribbon button{flex:none;min-width:54px;height:66px;padding:5px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:13px;line-height:1.1;text-align:center}#ribbon button.on{background:var(--on)}#ribbon button span{max-width:92px}
+#ribbon .col{display:grid;grid-template-rows:repeat(3,22px)}#ribbon .col button{flex-direction:row;height:22px;padding:0 7px 0 4px;gap:5px;justify-content:start;white-space:nowrap}#ribbon .col svg{width:18px;height:18px}#ribbon .col button span{max-width:none}
 #tabs{display:flex;background:var(--bg);border-block:1px solid var(--line);padding:0 8px}#tabs button{padding:5px 16px;border-radius:0;color:var(--dim)}#tabs button.on{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--brand)}
 main{display:grid;grid-template-columns:292px minmax(0,1fr)}
 #side{background:var(--panel);border-right:1px solid var(--line);overflow:auto;scrollbar-width:thin}
@@ -44,3 +45,5 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;user-select
 @media(max-width:900px){main{grid-template-columns:220px minmax(0,1fr)}.cards{grid-template-columns:repeat(2,minmax(0,150px))}.keys{columns:1}#top button span{display:none}}
 @media(max-width:560px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:38% minmax(0,1fr)}#side{border-right:0;border-bottom:1px solid var(--line)}#stxy{display:none}.logo b{display:none}#top{gap:4px;padding:0 6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.quick button.on{background:var(--on);border-color:var(--sel)}.li button.cf{width:auto;height:30px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500}
+.vars{display:grid;gap:6px;min-width:460px}.v{display:grid;grid-template-columns:1fr 1.2fr 92px 28px;gap:6px;align-items:center}.v output{font-size:13px;color:var(--dim)}.v button{height:28px}

@@ -15,7 +15,7 @@ export const addPt = (s, x, y) => { const id = 'p' + s.n++; s.pts[id] = [x, y]; 
 export const addEnt = (s, e) => { const id = 'e' + s.n++; s.ents[id] = e; return id; };
 export const addCon = (s, c) => { c.id = 'c' + s.n++; s.cons.push(c); return c; };
 export const isRound = e => e.t === 'circle' || e.t === 'arc';
-export const ptsOf = e => e.t === 'line' ? [e.a, e.b] : e.t === 'arc' ? [e.o, e.a, e.b] : e.t === 'circle' ? [e.o] : [e.a];
+export const ptsOf = e => e.t === 'spline' ? [...new Set([e.a, ...e.m, e.b])] : e.t === 'line' ? [e.a, e.b] : e.t === 'arc' ? [e.o, e.a, e.b] : e.t === 'circle' ? [e.o] : [e.a];
 export const rOf = (s, e) => e.t === 'circle' ? e.r : dist(s.pts[e.o], s.pts[e.a]);
 export const DIMS = ['dist', 'dx', 'dy', 'pl', 'ang', 'dia', 'rad'];
 export const isDim = c => DIMS.includes(c.t);
@@ -30,9 +30,10 @@ export function mergePts(s, keep, drop) {
   if (keep === drop) return;
   if (drop === 'O') [keep, drop] = [drop, keep];
   for (const e of Object.values(s.ents)) for (const k of ['a', 'b', 'o']) if (e[k] === drop) e[k] = keep;
+  for (const e of Object.values(s.ents)) if (e.m) e.m = e.m.map(p => p === drop ? keep : p);
   for (const c of s.cons) if (c.p) c.p = c.p.map(p => p === drop ? keep : p);
   delete s.pts[drop];
-  for (const id in s.ents) { const e = s.ents[id]; if (e.a && e.a === e.b) delete s.ents[id]; }
+  for (const id in s.ents) { const e = s.ents[id]; if (e.a && e.a === e.b && e.t !== 'spline') delete s.ents[id]; }
   s.cons = s.cons.filter(c => !(c.p && c.p.length > 1 && c.p[0] === c.p[1]));
   cleanup(s);
 }
@@ -88,7 +89,7 @@ function variables(s) {
   for (const id in s.ents) if (s.ents[id].t === 'circle') V.push([s.ents[id], 'r', id]);
   return V;
 }
-function jacobian(R, V) {
+export function jacobian(R, V) {
   const J = R.map(() => new Float64Array(V.length)), h = 1e-6;
   V.forEach(([o, k], j) => {
     const x = o[k];
@@ -121,10 +122,13 @@ function linsolve(A, b) {
 export function solve(s, hold = []) {
   const R = residuals(s), V = variables(s);
   if (!R.length) return true;
-  const W = V.map(v => hold.includes(v[2]) ? 1e-4 : 1);
+  return minNorm(R, V, V.map(v => hold.includes(v[2]) ? 1e-4 : 1)) < 1e-5 && Object.values(s.ents).every(q => q.t !== 'circle' || q.r > 1e-6);
+}
+/** Gedämpftes Gauß-Newton-Verfahren mit gewichteter kleinster Änderung. Liefert den Restfehler. */
+export function minNorm(R, V, W, max = 60) {
   const ev = () => R.map(f => f()), nrm = r => r.reduce((a, x) => a + x * x, 0);
   let r = ev(), e = nrm(r);
-  for (let it = 0; it < 60 && Math.sqrt(e) > 1e-9; it++) {
+  for (let it = 0; it < max && Math.sqrt(e) > 1e-9; it++) {
     const J = jacobian(R, V), m = R.length, A = [];
     let tr = 0;
     for (let i = 0; i < m; i++) {
@@ -143,20 +147,24 @@ export function solve(s, hold = []) {
     }
     if (!ok) { V.forEach(([o, k], i) => { o[k] = x0[i]; }); break; }
   }
-  return Math.sqrt(e) < 1e-5 && Object.values(s.ents).every(q => q.t !== 'circle' || q.r > 1e-6);
+  return Math.sqrt(e);
 }
-/** Freiheitsgrade + Menge der voll bestimmten Punkte/Kreise. */
-export function analyse(s) {
-  const R = residuals(s), V = variables(s), J = jacobian(R, V), n = V.length, piv = [];
-  let row = 0;
+/** Zeilenstufenform in J; liefert die Pivotspalten. */
+export function reduce(J, n, eps = 1e-5) {
+  const piv = []; let row = 0;
   for (let c = 0; c < n && row < J.length; c++) {
     let m = row; for (let r = row; r < J.length; r++) if (Math.abs(J[r][c]) > Math.abs(J[m][c])) m = r;
-    if (Math.abs(J[m][c]) < 1e-5) continue;
+    if (Math.abs(J[m][c]) < eps) continue;
     [J[row], J[m]] = [J[m], J[row]];
     const d = J[row][c]; for (let k = 0; k < n; k++) J[row][k] /= d;
     for (let r = 0; r < J.length; r++) if (r !== row && J[r][c]) { const f = J[r][c]; for (let k = 0; k < n; k++) J[r][k] -= f * J[row][k]; }
     piv.push(c); row++;
   }
+  return piv;
+}
+/** Freiheitsgrade + Menge der voll bestimmten Punkte/Kreise. */
+export function analyse(s) {
+  const R = residuals(s), V = variables(s), J = jacobian(R, V), n = V.length, piv = reduce(J, n);
   const free = []; for (let c = 0; c < n; c++) if (!piv.includes(c)) free.push(c);
   const okV = new Set(piv.filter((c, i) => free.every(f => Math.abs(J[i][f]) < 1e-5)));
   const def = new Set(['O']), bad = new Set();
@@ -230,12 +238,13 @@ function meet(s, e, f) {
 }
 export function trim(s, id, at) {
   const e = s.ents[id], P = s.pts; if (!e || e.t === 'point') return;
+  if (e.t === 'spline') { delete s.ents[id]; cleanup(s); return; }
   const par = e.t === 'line'
     ? p => dot(sub(p, P[e.a]), sub(P[e.b], P[e.a])) / dist(P[e.a], P[e.b]) ** 2
     : p => { const a0 = e.t === 'arc' ? angOf(P[e.o], P[e.a]) : 0; return mod(angOf(P[e.o], p) - a0); };
   const end = e.t === 'line' ? 1 : e.t === 'arc' ? mod(angOf(P[e.o], P[e.b]) - angOf(P[e.o], P[e.a])) : TAU;
   const cuts = [];
-  for (const k in s.ents) if (k !== id && s.ents[k].t !== 'point') for (const p of meet(s, e, s.ents[k])) {
+  for (const k in s.ents) if (k !== id && s.ents[k].t !== 'point' && s.ents[k].t !== 'spline') for (const p of meet(s, e, s.ents[k])) {
     const t = par(p), own = e.t === 'circle' ? false : t < 1e-6 || t > end - 1e-6;
     if (!own && !cuts.some(c => Math.abs(c.t - t) < 1e-6)) cuts.push({ t, p, k });
   }
@@ -283,6 +292,56 @@ export function filletCorner(s, pid, r) {
   solve(s);
 }
 
+/* ---------- Spline und Offset ---------- */
+const ptsList = (s, e) => [e.a, ...e.m, e.b].map(p => s.pts[p]);
+/** Glatte Kurve durch Punkte als kubische Béziers [[c1, c2, ende], ...]. */
+export function bezier(P, closed) {
+  const n = P.length - 1, L = [], U = []; for (let i = 0; i < n; i++) { L.push(dist(P[i], P[i + 1]) || 1e-9); U.push(sub(P[i + 1], P[i]).map(x => x / L[i])); }
+  if (n === 1) return [[P[0], P[1], P[1]].map((p, i) => i === 0 ? [P[0][0] + U[0][0] * L[0] / 3, P[0][1] + U[0][1] * L[0] / 3] : i === 1 ? [P[1][0] - U[0][0] * L[0] / 3, P[1][1] - U[0][1] * L[0] / 3] : p)];
+  const T = P.map((_, i) => { const a = i > 0 ? i - 1 : n - 1, b = i < n ? i : 0; return (i > 0 && i < n) || closed ? [0, 1].map(k => (U[a][k] * L[a] + U[b][k] * L[b]) / (L[a] + L[b])) : null; });
+  if (!closed) { T[0] = [0, 1].map(k => (3 * U[0][k] - T[1][k]) / 2); T[n] = [0, 1].map(k => (3 * U[n - 1][k] - T[n - 1][k]) / 2); }
+  return U.map((_, i) => [[0, 1].map(k => P[i][k] + T[i][k] * L[i] / 3), [0, 1].map(k => P[i + 1][k] - T[i + 1][k] * L[i] / 3), P[i + 1]]);
+}
+export function bezPoly(p, bz) { const out = [p]; for (const [a, b, c] of bz) { for (let i = 1; i <= 14; i++) { const t = i / 14, u = 1 - t; out.push([0, 1].map(k => u ** 3 * p[k] + 3 * u * u * t * a[k] + 3 * u * t * t * b[k] + t ** 3 * c[k])); } p = c; } return out; }
+const lineHit = (p, u, q, v) => { const k = cross(u, v); if (Math.abs(k) < 1e-9) return []; const t = cross(sub(q, p), v) / k; return [[p[0] + u[0] * t, p[1] + u[1] * t]]; };
+/** Versetzt eine Konturkette um d nach links (Laufrichtung). */
+export function offsetSegs(segs, d, closed) {
+  const G = segs.map(g => {
+    if (g.t === 'bez') throw Error('Splines lassen sich nicht versetzen.');
+    if (g.t === 'line') { const l = dist(g.p, g.q), u = [(g.q[0] - g.p[0]) / l, (g.q[1] - g.p[1]) / l], m = p => [p[0] - u[1] * d, p[1] + u[0] * d]; return { t: 'line', u, p: m(g.p), q: m(g.q) }; }
+    const r = g.r + (g.ccw ? -d : d); if (r < 1e-6) throw Error('Der Abstand ist größer als ein Bogenradius.'); const m = p => [g.o[0] + (p[0] - g.o[0]) * r / g.r, g.o[1] + (p[1] - g.o[1]) * r / g.r]; return { t: 'arc', o: g.o, r, ccw: g.ccw, p: m(g.p), q: m(g.q) };
+  });
+  const hits = (a, b) => {
+    if (a.t === 'line' && b.t === 'line') return lineHit(a.p, a.u, b.p, b.u);
+    if (a.t === 'line' || b.t === 'line') { const [l, c] = a.t === 'line' ? [a, b] : [b, a], w = sub(l.p, c.o), B = dot(l.u, w), D = B * B - dot(w, w) + c.r ** 2; return D < 0 ? [] : [-B - Math.sqrt(D), -B + Math.sqrt(D)].map(t => [l.p[0] + l.u[0] * t, l.p[1] + l.u[1] * t]); }
+    const e = dist(a.o, b.o); if (e < 1e-9 || e > a.r + b.r || e < Math.abs(a.r - b.r)) return []; const x = (e * e + a.r ** 2 - b.r ** 2) / (2 * e), y = Math.sqrt(Math.max(0, a.r ** 2 - x * x)), u = [(b.o[0] - a.o[0]) / e, (b.o[1] - a.o[1]) / e]; return [1, -1].map(k => [a.o[0] + u[0] * x - u[1] * y * k, a.o[1] + u[1] * x + u[0] * y * k]);
+  };
+  for (let i = 0; i < G.length - (closed ? 0 : 1); i++) {
+    const a = G[i], b = G[(i + 1) % G.length]; if (dist(a.q, b.p) < 1e-6) { b.p = a.q; continue; }
+    const v = segs[i].q, h = hits(a, b).sort((x, y) => dist(x, v) - dist(y, v))[0]; if (!h) throw Error('Dieser Abstand passt nicht zur Kontur.'); a.q = b.p = h;
+  }
+  G.forEach((g, i) => {
+    if (g.t === 'line') { if (dot(sub(g.q, g.p), g.u) <= 1e-9) throw Error('Der Abstand ist zu groß für die Kontur.'); return; }
+    const a = angOf(g.o, g.p), w = g.ccw ? mod(angOf(g.o, g.q) - a) : -mod(a - angOf(g.o, g.q)); g.m = [g.o[0] + g.r * Math.cos(a + w / 2), g.o[1] + g.r * Math.sin(a + w / 2)];
+  });
+  return G;
+}
+export function offsetEnt(s, id, d) {
+  const e = s.ents[id]; if (!e || e.t === 'point') return 'Eine Linie, einen Bogen oder Kreis wählen.';
+  try {
+    if (e.t === 'circle') { if (e.r + d <= 0) return 'Der Abstand ist zu groß.'; addEnt(s, { t: 'circle', o: e.o, r: e.r + d }); return; }
+    const c = chains(s).find(c => c.segs.some(g => g.id === id)); if (!c) return 'Konstruktionslinien lassen sich nicht versetzen.';
+    const ccw = c.closed && area(c.segs.flatMap(g => g.pts.slice(0, -1))) > 0, G = offsetSegs(c.segs, c.closed && ccw ? -d : d, c.closed), P = G.map(g => addPt(s, ...g.p)); if (c.closed) P.push(P[0]); else P.push(addPt(s, ...G.at(-1).q));
+    G.forEach((g, i) => { const n = g.t === 'line' ? addEnt(s, { t: 'line', a: P[i], b: P[i + 1] }) : addEnt(s, { t: 'arc', o: addPt(s, ...g.o), a: P[g.ccw ? i : i + 1], b: P[g.ccw ? i + 1 : i] }); if (g.t === 'line') { const o = c.segs[i].id; for (const k of ['H', 'V']) if (s.cons.some(q => q.t === k && q.e?.[0] === o)) addCon(s, { t: k, e: [n] }); } });
+  } catch (x) { return x.message; }
+}
+/** Mehrere Maße in kleinen Schritten setzen; bei Misserfolg bleibt alles wie vorher. */
+export function setDims(s, list) {
+  const back = JSON.stringify(s), L = list.map(([id, v]) => { const c = s.cons.find(c => c.id === id); return [c, c.v, v]; }); let ok = true;
+  for (let i = 1; i <= 8 && ok; i++) { for (const [c, a, b] of L) c.v = a + (b - a) * i / 8; ok = solve(s); }
+  if (!ok) Object.assign(s, JSON.parse(back)); return ok;
+}
+
 /* ---------- Profile ---------- */
 export function arcMid(s, e, f = .5) {
   const o = s.pts[e.o], a = angOf(o, s.pts[e.a]), w = mod(angOf(o, s.pts[e.b]) - a) || TAU, r = rOf(s, e);
@@ -291,13 +350,15 @@ export function arcMid(s, e, f = .5) {
 export function poly(s, e, n = 32) {
   if (e.t === 'line') return [s.pts[e.a], s.pts[e.b]];
   if (e.t === 'point') return [];
+  if (e.t === 'spline') return bezPoly(s.pts[e.a], bezier(ptsList(s, e), e.a === e.b));
   const o = s.pts[e.o], out = [];
   if (e.t === 'circle') for (let i = 0; i <= n * 2; i++) out.push([o[0] + e.r * Math.cos(TAU * i / n / 2), o[1] + e.r * Math.sin(TAU * i / n / 2)]);
   else for (let i = 0; i <= n; i++) out.push(arcMid(s, e, i / n));
   return out;
 }
 function chains(s) {
-  const segs = Object.values(s.ents).filter(e => !e.c && (e.t === 'line' || e.t === 'arc')), key = {};
+  const segs = Object.values(s.ents).filter(e => !e.c && ['line', 'arc', 'spline'].includes(e.t)), key = {};
+  const ids_ = new Map(Object.entries(s.ents).map(([k, e]) => [e, k]));
   const ids = [...new Set(segs.flatMap(e => [e.a, e.b]))];
   for (const p of ids) key[p] = ids.find(q => dist(s.pts[p], s.pts[q]) < 1e-4);
   const at = {}; for (const e of segs) for (const p of [e.a, e.b]) (at[key[p]] ||= []).push(e);
@@ -309,7 +370,8 @@ function chains(s) {
     const c = { segs: [], closed: false };
     while (e) {
       left.delete(e); const fwd = key[e.a] === cur, nx = key[fwd ? e.b : e.a];
-      c.segs.push({ t: e.t, p: s.pts[cur], q: s.pts[nx], ...(e.t === 'arc' && { m: arcMid(s, e) }), pts: fwd ? poly(s, e, 24) : poly(s, e, 24).reverse() });
+      let bz; if (e.t === 'spline') { const l = ptsList(s, e); bz = bezier(fwd ? l : l.reverse(), e.a === e.b); }
+      c.segs.push({ t: bz ? 'bez' : e.t, id: ids_.get(e), p: s.pts[cur], q: s.pts[nx], ...(bz && { bz }), ...(e.t === 'arc' && { m: arcMid(s, e), o: s.pts[e.o], r: rOf(s, e), ccw: fwd }), pts: fwd ? poly(s, e, 24) : poly(s, e, 24).reverse() });
       cur = nx; e = at[cur].find(x => left.has(x));
     }
     c.closed = cur === st; out.push(c);
@@ -318,6 +380,7 @@ function chains(s) {
 }
 const area = p => { let a = 0; for (let i = 0; i < p.length; i++) a += cross(p[i], p[(i + 1) % p.length]); return a / 2; };
 const inside = (p, g) => { let r = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) if ((g[i][1] > p[1]) !== (g[j][1] > p[1]) && p[0] < (g[j][0] - g[i][0]) * (p[1] - g[i][1]) / (g[j][1] - g[i][1]) + g[i][0]) r = !r; return r; };
+export const chainsOf = s => chains(s);
 /** Geschlossene Konturen mit Verschachtelungstiefe (gerade = Material, ungerade = Loch). */
 export function profile(s) {
   const cs = chains(s), loops = cs.filter(c => c.closed).map(c => ({ segs: c.segs, pts: c.segs.flatMap(g => g.pts.slice(0, -1)) }));

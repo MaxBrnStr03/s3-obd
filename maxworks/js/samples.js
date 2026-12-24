@@ -12,10 +12,10 @@ export function crect(s, w, h) {
   const r = rect(s, -w / 2, -h / 2, w, h), d = addEnt(s, { t: 'line', a: r.p[0], b: r.p[2], c: true });
   addCon(s, { t: 'mid', p: ['O'], e: [d] }); return r;
 }
-const circ = (s, o, r, pos, c) => { const e = addEnt(s, { t: 'circle', o, r, ...(c && { c }) }); addCon(s, { t: 'dia', e: [e], v: 2 * r, pos }); return e; };
-const S = f => { const s = newSketch(); f(s); return s; };
-const face = (c, n) => ({ k: 'face', ref: { type: 'PLANE', c, n, i: -1, count: -1 } });
-const doc = (name, material, features) => ({ v: 1, name, material, features });
+export const circ = (s, o, r, pos, c) => { const e = addEnt(s, { t: 'circle', o, r, ...(c && { c }) }); addCon(s, { t: 'dia', e: [e], v: 2 * r, pos }); return e; };
+export const S = f => { const s = newSketch(); f(s); return s; };
+export const face = (c, n) => ({ k: 'face', ref: { type: 'PLANE', c, n, i: -1, count: -1 } });
+export const doc = (name, material, features) => ({ v: 1, name, material, features });
 
 export const SAMPLES = {
   bock: () => doc('Lagerbock', 'alu', [

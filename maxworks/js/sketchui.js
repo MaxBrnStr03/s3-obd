@@ -6,13 +6,14 @@ export const RELN = { H: 'Horizontal', V: 'Vertikal', par: 'Parallel', perp: 'Se
 export const HINT = {
   select: 'Elemente anklicken oder ziehen. Strg für Mehrfachauswahl.', line: 'Startpunkt klicken, dann weiter klicken. Doppelklick oder Esc beendet.', cline: 'Mittellinie: Start- und Endpunkt klicken.', rect: 'Zwei gegenüberliegende Ecken klicken.', crect: 'Mittelpunkt, dann eine Ecke klicken.',
   circle: 'Mittelpunkt, dann Radius klicken.', arc: 'Mittelpunkt, Startpunkt, Endpunkt klicken.', arc3: 'Startpunkt, Endpunkt, dann einen Punkt auf dem Bogen klicken.', poly: 'Mittelpunkt, dann eine Ecke klicken. Seitenzahl links einstellen.', slot: 'Beide Mittelpunkte, dann die Breite klicken.', point: 'Position klicken.',
-  dim: 'Element(e) anklicken, dann die Maßposition klicken.', trim: 'Auf das Linienstück klicken, das weg soll.', sfillet: 'Eine Ecke zwischen zwei Linien klicken. Radius links einstellen.', convert: 'Modellkanten anklicken, um sie in die Skizze zu übernehmen.',
+  dim: 'Element(e) anklicken, dann die Maßposition klicken.', trim: 'Auf das Linienstück klicken, das weg soll.', spline: 'Punkte klicken. Doppelklick oder Esc beendet, ein Klick auf den ersten Punkt schließt die Kurve.', offset: 'Eine Kontur anklicken. Abstand und Richtung links einstellen.',
+  sfillet: 'Eine Ecke zwischen zwei Linien klicken. Radius links einstellen.', convert: 'Modellkanten anklicken, um sie in die Skizze zu übernehmen.',
 };
 const fmt = v => (Math.round(v * 1000) / 1000).toString().replace('.', ',');
 
 export class SketchEditor {
   /** host: {view, commit, changed, toast, ask, status} */
-  constructor(host) { this.h = host; this.on = false; this.opt = { sides: 6, radius: 5, constr: false }; }
+  constructor(host) { this.h = host; this.on = false; this.opt = { sides: 6, radius: 5, offset: 5, inward: false, constr: false }; }
   begin(sk, f) { this.sk = sk; this.f = f; this.on = true; this.sel = new Set(); this.hov = null; this.setTool('select'); this.refresh(); }
   end() { this.on = false; this.sk = null; }
   refresh() { this.info = S.analyse(this.sk); this.h.changed(); this.h.view.dirty = true; }
@@ -37,7 +38,7 @@ export class SketchEditor {
     for (const e in s.ents) if (s.ents[e].t === 'line') { const l = s.ents[e], a = s.pts[l.a], b = s.pts[l.b], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], q = this.P(m); if (Math.hypot(q[0] - x, q[1] - y) < 8) return { p: m, mid: e }; }
     let h, v; if (from) { const dx = Math.abs(p[0] - from[0]), dy = Math.abs(p[1] - from[1]); if (dy < dx * .05) { p = [p[0], from[1]]; h = true; } else if (dx < dy * .05) { p = [from[0], p[1]]; v = true; } }
     const e = this.hit(x, y, { pts: false, dims: false });
-    if (e && s.ents[e].t !== 'point') {
+    if (e && !['point', 'spline'].includes(s.ents[e].t)) {
       const g = s.ents[e]; let q;
       if (g.t === 'line') { const a = s.pts[g.a], d = S.sub(s.pts[g.b], a), k = d[0] ** 2 + d[1] ** 2, t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / k; q = [a[0] + d[0] * t, a[1] + d[1] * t]; if (h && Math.abs(d[1]) > 1e-9) q = [a[0] + d[0] * (p[1] - a[1]) / d[1], p[1]]; if (v && Math.abs(d[0]) > 1e-9) q = [p[0], a[1] + d[1] * (p[0] - a[0]) / d[0]]; }
       else { const o = s.pts[g.o], a = S.angOf(o, p), r = S.rOf(s, g); q = [o[0] + r * Math.cos(a), o[1] + r * Math.sin(a)]; h = v = false; }
@@ -73,7 +74,7 @@ export class SketchEditor {
     const p = this.xy(ev); if (!p) return; this.h.view.dirty = true; this.mouse = p; this.h.status(p);
     if (this.boxSel) { this.boxSel[2] = ev.x; this.boxSel[3] = ev.y; return; }
     if (this.drag) return this.dragTo(p, ev);
-    if (this.tool === 'select' || this.tool === 'trim' || this.tool === 'dim') this.hov = this.hit(ev.x, ev.y, { pts: this.tool !== 'trim', dims: this.tool !== 'trim' });
+    if (this.tool === 'select' || this.tool === 'trim' || this.tool === 'dim' || this.tool === 'offset') { const no = this.tool === 'trim' || this.tool === 'offset'; this.hov = this.hit(ev.x, ev.y, { pts: !no, dims: !no }); }
     else if (this.tool === 'sfillet') this.hov = this.hit(ev.x, ev.y, { ents: false, dims: false });
     else if (this.tool === 'convert') { this.hov = null; this.h.hoverEdge(ev); }
     else {
@@ -112,9 +113,11 @@ export class SketchEditor {
     const s = this.sk, t = this.tool;
     if (t === 'trim') { const e = this.hit(ev.x, ev.y, { pts: false, dims: false }); if (e) { S.trim(s, e, p); this.hov = null; this.commit(); } return; }
     if (t === 'sfillet') { const id = this.hit(ev.x, ev.y, { ents: false, dims: false }); if (id) { const e = S.filletCorner(s, id, this.opt.radius); if (e) this.h.toast(e); else this.commit(); } return; }
+    if (t === 'offset') { const e = this.hit(ev.x, ev.y, { pts: false, dims: false }); if (e) { const r = S.offsetEnt(s, e, this.opt.inward ? -this.opt.offset : this.opt.offset); if (r) { S.cleanup(s); this.h.toast(r); this.refresh(); } else this.commit(); } return; }
     if (t === 'convert') return this.convert(ev);
     if (t === 'dim') return this.dimClick(ev, p);
     const L = this.st?.pts || [], from = ['line', 'cline', 'slot'].includes(t) && L.length === 1 ? L[0].p : null, sn = this.snap(p, ev.x, ev.y, from);
+    if (t === 'spline' && L.length > 2) { const q = this.P(L[0].p); if (Math.hypot(q[0] - ev.x, q[1] - ev.y) < 9) return this.endSpline(true); }
     if (L.length && dist(L.at(-1).p, sn.p) < 1e-6) return;
     L.push(sn); this.st ||= {}; this.st.pts = L; const n = L.length, two = n === 2;
     if (t === 'point') { addEnt(s, { t: 'point', a: this.pt(sn) }); this.st = null; return this.commit(); }
@@ -150,12 +153,17 @@ export class SketchEditor {
     }
     this.h.view.dirty = true;
   }
+  endSpline(closed) {
+    const L = this.st?.pts || []; this.st = null; if (L.length < 2) { this.h.view.dirty = true; return; }
+    const p = L.map(x => this.pt(x)); this.ent({ t: 'spline', a: p[0], m: p.slice(1, closed ? undefined : -1), b: closed ? p[0] : p.at(-1) }); this.commit();
+  }
   box(q) { q.map((a, i) => this.ent({ t: 'line', a, b: q[(i + 1) % 4] })).forEach((e, i) => this.auto({ t: i % 2 ? 'V' : 'H', e: [e] })); }
   dbl(ev) {
+    if (this.tool === 'spline') return this.endSpline();
     if (this.tool === 'line') { this.st = null; this.h.view.dirty = true; return; }
     const id = this.hit(ev.x, ev.y), c = this.sk.cons.find(c => c.id === id); if (c) { this.drag = null; this.editDim(c); }
   }
-  esc() { if (this.st) { this.st = null; S.cleanup(this.sk); this.h.view.dirty = true; } else if (this.tool !== 'select') this.setTool('select'); else { this.sel.clear(); this.h.changed(); this.h.view.dirty = true; } }
+  esc() { if (this.tool === 'spline' && this.st?.pts.length > 1) return this.endSpline(); if (this.st) { this.st = null; S.cleanup(this.sk); this.h.view.dirty = true; } else if (this.tool !== 'select') this.setTool('select'); else { this.sel.clear(); this.h.changed(); this.h.view.dirty = true; } }
   del() {
     const s = this.sk; if (!this.sel.size) return;
     for (const id of this.sel) { delete s.ents[id]; s.cons = s.cons.filter(c => c.id !== id); if (s.pts[id] && id !== 'O') for (const e in s.ents) if (S.ptsOf(s.ents[e]).includes(id)) delete s.ents[e]; }
@@ -178,7 +186,7 @@ export class SketchEditor {
     if (!ax || !rest.length) return this.h.toast('Elemente und eine Mittellinie auswählen (Strg), dann Spiegeln.');
     const A = s.pts[s.ents[ax].a], d = S.sub(s.pts[s.ents[ax].b], A), k = d[0] ** 2 + d[1] ** 2, map = {};
     const M = id => map[id] ||= (() => { const q = S.sub(s.pts[id], A), t = (q[0] * d[0] + q[1] * d[1]) / k, m = [2 * (A[0] + d[0] * t) - s.pts[id][0], 2 * (A[1] + d[1] * t) - s.pts[id][1]]; if (dist(m, s.pts[id]) < 1e-5) return id; const n = addPt(s, ...m); addCon(s, { t: 'sym', p: [id, n], e: [ax] }); return n; })();
-    for (const i of rest) { const e = s.ents[i], n = { ...e }; for (const q of ['a', 'b', 'o']) if (e[q]) n[q] = M(e[q]); if (e.t === 'arc') [n.a, n.b] = [n.b, n.a]; if (e.t === 'line' && n.a === e.a && n.b === e.b) continue; const id = addEnt(s, n); if (e.t === 'circle') addCon(s, { t: 'eq', e: [i, id] }); }
+    for (const i of rest) { const e = s.ents[i], n = { ...e }; for (const q of ['a', 'b', 'o']) if (e[q]) n[q] = M(e[q]); if (e.m) n.m = e.m.map(M); if (e.t === 'arc') [n.a, n.b] = [n.b, n.a]; if (e.t === 'line' && n.a === e.a && n.b === e.b) continue; const id = addEnt(s, n); if (e.t === 'circle') addCon(s, { t: 'eq', e: [i, id] }); }
     S.solve(s); this.commit();
   }
 
@@ -198,19 +206,18 @@ export class SketchEditor {
   dimClick(ev, p) {
     const id = this.hit(ev.x, ev.y), s = this.sk, con = s.cons.find(c => c.id === id);
     if (con && !this.st) return this.editDim(con);
-    if (id && !con && !(this.st?.ids.includes(id)) && (this.st?.ids.length || 0) < 2 && s.ents[id]?.t !== 'point') { this.st ||= { ids: [] }; this.st.ids.push(id); this.h.view.dirty = true; return; }
+    if (id && !con && !(this.st?.ids.includes(id)) && (this.st?.ids.length || 0) < 2 && !['point', 'spline'].includes(s.ents[id]?.t)) { this.st ||= { ids: [] }; this.st.ids.push(id); this.h.view.dirty = true; return; }
     if (!this.st) return; const c = this.dimFor(p); if (!c) { this.st = null; return; }
     const err = tryCon(s, c); this.st = null;
     if (err) { this.refresh(); return this.h.toast('Dieses Maß würde die Skizze überdefinieren.'); }
     this.commit(); this.editDim(s.cons.at(-1));
   }
-  editDim(c) { const q = this.P(c.pos); this.h.ask(q[0], q[1], RELN[c.t], c.v, v => this.setDim(c.id, v)); }
-  setDim(id, v) {
+  editDim(c) { const q = this.P(c.pos); this.h.ask(q[0], q[1], RELN[c.t], c.x ?? c.v, (v, x) => this.setDim(c.id, v, x)); }
+  setDim(id, v, x) {
     const s = this.sk, c = s.cons.find(c => c.id === id); if (!c) return;
     if (!(v > 0) && !(v === 0 && ['dx', 'dy', 'pl'].includes(c.t))) return this.h.toast('Das Maß muss größer als 0 sein.');
-    const b = JSON.stringify(s), v0 = c.v; let ok = true;
-    for (let i = 1; i <= 8 && ok; i++) { c.v = v0 + (v - v0) * i / 8; ok = S.solve(s); }
-    if (!ok) { Object.assign(s, JSON.parse(b)); this.refresh(); return this.h.toast('Mit diesem Wert lässt sich die Skizze nicht lösen.'); }
+    if (!S.setDims(s, [[id, v]])) { this.refresh(); return this.h.toast('Mit diesem Wert lässt sich die Skizze nicht lösen.'); }
+    if (x) c.x = x; else delete c.x;
     this.commit();
   }
 
@@ -249,7 +256,7 @@ export class SketchEditor {
     // Beziehungssymbole
     const cnt = {}; g.font = '600 11px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const c of s.cons) if (!S.isDim(c)) for (const id of (['mid', 'pol', 'poc', 'fix', 'sym'].includes(c.t) || !c.e ? c.p : c.e)) {
-      const e = s.ents[id], a = e ? P(S.poly(s, e)[e.t === "line" ? 0 : 20]) : P(s.pts[id]), b = e?.t === 'line' ? P(s.pts[e.b]) : a, k = cnt[id] = (cnt[id] || 0) + 1, q = e?.t === 'line' ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a, x = q[0] + 13 * k, y = q[1] + 13;
+      const e = s.ents[id], a = e ? P(e.t === 'line' ? s.pts[e.a] : S.poly(s, e)[Math.min(20, S.poly(s, e).length - 1)]) : P(s.pts[id]), b = e?.t === 'line' ? P(s.pts[e.b]) : a, k = cnt[id] = (cnt[id] || 0) + 1, q = e?.t === 'line' ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a, x = q[0] + 13 * k, y = q[1] + 13;
       const m = this.sel.has(id); g.fillStyle = m ? C.sel : C.rel; g.fillRect(x - 6.5, y - 6.5, 13, 13); g.fillStyle = '#fff'; g.fillText(SYM[c.t] || '?', x, y + .5);
     }
     for (const c of s.cons) if (S.isDim(c)) this.drawDim(g, c, this.sel.has(c.id) ? C.sel : this.hov === c.id ? C.hov : C.dim, C);
@@ -258,10 +265,11 @@ export class SketchEditor {
   }
   drawGhost(g, line, dot, C) {
     if (this.tool === 'dim' && this.st && this.mouse) { const c = this.dimFor(this.mouse); if (c) this.drawDim(g, c, C.hov, C, true); return; }
-    const c = this.cur, L = this.st?.pts || []; if (!c || ['select', 'trim', 'dim', 'sfillet', 'convert'].includes(this.tool)) return;
+    const c = this.cur, L = this.st?.pts || []; if (!c || ['select', 'trim', 'dim', 'sfillet', 'convert', 'offset'].includes(this.tool)) return;
     const p = c.p, col = C.hov, a = L[0]?.p, b = L[1]?.p, t = this.tool, n = L.length, arc = (o, r, s, w) => { const q = []; for (let i = 0; i <= 48; i++) q.push([o[0] + r * Math.cos(s + w * i / 48), o[1] + r * Math.sin(s + w * i / 48)]); return q; }; let txt = '';
     if (c.gx) line([c.gx, p], C.guide, 1, [3, 4]); if (c.gy) line([c.gy, p], C.guide, 1, [3, 4]);
-    if (n === 1) {
+    if (t === 'spline' && n) { const q = [...L.map(x => x.p), p].filter((x, i, A) => !i || dist(x, A[i - 1]) > 1e-6); if (q.length > 1) line(S.bezPoly(q[0], S.bezier(q)), col, 2); L.forEach(x => dot(x.p, col)); }
+    else if (n === 1) {
       const d = dist(a, p); txt = fmt(d);
       if (t === 'rect') { line([a, [p[0], a[1]], p, [a[0], p[1]], a], col, 2); txt = fmt(Math.abs(p[0] - a[0])) + ' × ' + fmt(Math.abs(p[1] - a[1])); }
       else if (t === 'crect') { const m = [2 * a[0] - p[0], 2 * a[1] - p[1]]; line([m, [p[0], m[1]], p, [m[0], p[1]], m], col, 2); txt = fmt(2 * Math.abs(p[0] - a[0])) + ' × ' + fmt(2 * Math.abs(p[1] - a[1])); }
@@ -291,7 +299,7 @@ export class SketchEditor {
       const x = S.lineX(s, E[c.e[0]], E[c.e[1]]); if (!x) return; const w = c.e.map((id, i) => { const e = E[id]; return S.angOf(s.pts[c.f[i] ? e.b : e.a], s.pts[c.f[i] ? e.a : e.b]); }), r = dist(x, pos) || 1; let d = w[1] - w[0]; d = Math.atan2(Math.sin(d), Math.cos(d));
       const at = k => [x[0] + r * Math.cos(w[0] + d * k), x[1] + r * Math.sin(w[0] + d * k)]; for (let i = 0; i < 24; i++) seg(at(i / 24), at((i + 1) / 24)); arrow(at(0), at(.05)); arrow(at(1), at(.95)); suf = '°';
     } else { const e = E[c.e[0]], o = s.pts[e.o], r = S.rOf(s, e), a = S.angOf(o, pos), q = k => [o[0] + k * r * Math.cos(a), o[1] + k * r * Math.sin(a)]; if (c.t === 'dia') { seg(q(-1), pos); arrow(q(-1), q(1)); arrow(q(1), q(-1)); pre = 'Ø '; } else { seg(dist(o, pos) > r ? q(1) : pos, dist(o, pos) > r ? pos : q(1)); arrow(q(1), dist(o, pos) > r ? pos : o); pre = 'R '; } }
-    const t = pre + fmt(c.v) + suf, q = P(pos); g.font = '500 14px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width / 2 + 4; g.fillStyle = C.paper; g.fillRect(q[0] - w, q[1] - 10, 2 * w, 20); g.fillStyle = col; g.fillText(t, q[0], q[1] + .5); if (!ghost) this.labels.push([c.id, [q[0] - w, q[1] - 11, q[0] + w, q[1] + 11]]);
+    const t = (c.x ? 'Σ ' : '') + pre + fmt(c.v) + suf, q = P(pos); g.font = '500 14px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width / 2 + 4; g.fillStyle = C.paper; g.fillRect(q[0] - w, q[1] - 10, 2 * w, 20); g.fillStyle = col; g.fillText(t, q[0], q[1] + .5); if (!ghost) this.labels.push([c.id, [q[0] - w, q[1] - 11, q[0] + w, q[1] + 11]]);
   }
 }
 const segD = (p, a, b) => { const d = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1))); return Math.hypot(a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1]); };
