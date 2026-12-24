@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>MaxWorks CAD</title>
+<meta name="claude:search" content="MaxWorks is a parametric 3D CAD program in German for the PC. You draw constrained, dimensioned sketches, turn them into solids with extrude, cut, revolve, sweep, loft, hole, fillet, chamfer, shell and patterns, and edit everything later in a feature tree. Ribbon on top, tree on the left, 3D viewport in the middle. Exports STEP, STL and drawings. Similar to SolidWorks or Fusion.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="logo"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M3 25V8l6-3 7 10 7-10 6 3v17l-6 3V15l-7 10-7-10v13z" fill="#fff"/><path d="M23 15v13l6-3V8z" fill="#ffc9a8"/></svg><b>MaxWorks</b></div>
+  <div id="file"></div>
+  <button id="docname" title="Teil umbenennen"></button>
+  <div id="sys"></div>
+  <claude-share></claude-share>
+</header>
+<nav id="ribbon" aria-label="Befehle"></nav>
+<div id="tabs" role="tablist"></div>
+<main>
+  <aside id="side"><div id="panel"></div></aside>
+  <section id="stage" aria-label="3D-Ansicht">
+    <canvas id="gl"></canvas><canvas id="ov"></canvas>
+    <div id="hud"></div><div id="corner"></div><div id="hint"></div>
+    <div id="load"><b>MaxWorks startet</b><span id="loadtxt">Geometriekern wird geladen</span><i><u id="bar"></u></i></div>
+  </section>
+</main>
+<footer id="status"><span id="stmsg">Bereit</span><span id="stxy"></span><span id="stdof"></span><span>mm, g</span></footer>
+<div id="toast" role="status"></div>
+<div id="menu" hidden></div>
+<form id="ask" hidden><label for="askv"></label><input id="askv" autocomplete="off" inputmode="decimal"><button title="Übernehmen"></button></form>
+<div id="modal" hidden></div>
+<input type="file" id="fopen" hidden accept=".json,.maxworks,.step,.stp,.stl">
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
