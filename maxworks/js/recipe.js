@@ -4,7 +4,7 @@ import { S, circ, std, crect } from './samples.js';
 import { addPt, addEnt, addCon } from './sketch.js';
 const N = { ein: 1, eine: 1, einem: 1, einer: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, zwölf: 12 }, D = '(\\d+(?:[.,]\\d+)?)', f = s => +String(s).replace(',', '.');
 const M = { M3: [3.4, 6.5, 3.4, 2.5], M4: [4.5, 8, 4.4, 3.3], M5: [5.5, 10, 5.4, 4.2], M6: [6.6, 11, 6.4, 5], M8: [9, 15, 8.6, 6.8], M10: [11, 18, 10.6, 8.5], M12: [13.5, 20, 12.6, 10.2] };
-const MAT = [['edelstahl', /edelstahl|v2a|v4a/], ['stahl', /stahl/], ['alu', /alu/], ['messing', /messing/], ['kupfer', /kupfer/], ['titan', /titan/], ['petg', /petg/], ['pla', /\bpla\b/], ['abs', /\babs\b/], ['pa', /polyamid|nylon/], ['holz', /holz|buche/]];
+const MAT = [['pla_cf', /pla[- ]?cf/], ['pa_cf', /(?:pa|nylon)[- ]?cf/], ['pla_plus', /pla ?(?:\+|plus)/], ['asa', /\basa\b/], ['tpu', /\btpu\b|gummi|flexibel/], ['pc', /polycarbonat|\bpc\b/], ['harz', /harz|resin/], ['edelstahl', /edelstahl|v2a|v4a/], ['stahl', /stahl/], ['alu', /alu/], ['messing', /messing/], ['kupfer', /kupfer/], ['titan', /titan/], ['petg', /petg/], ['pla', /\bpla\b/], ['abs', /\babs\b/], ['pa', /polyamid|nylon/], ['holz', /holz|buche/]];
 export const EXAMPLES = ['Platte 80×50×8 aus Alu mit vier M6-Löchern, Rand 8, Ecken R5', 'Zahnrad Modul 2, 24 Zähne, 10 breit, Bohrung 8', 'Scheibe Ø60, 12 dick, 6 Löcher Ø5 auf Lochkreis 45, Bohrung 20', 'Kiste 100×60×40 mit 2 mm Wandstärke'];
 /** Freitext → Bauplan oder null. */
 export function parse(text) {
@@ -31,7 +31,7 @@ export function parse(text) {
 }
 export const PROMPT = text => `Du übersetzt eine deutsche Beschreibung eines Bauteils in einen Bauplan für ein CAD-Programm. Antworte nur mit JSON.
 Koordinaten in mm: x nach rechts, y nach hinten, z nach oben. Das Teil steht mit der Unterseite auf z = 0 und ist um x = 0, y = 0 zentriert.
-Format: {"name": string, "material": "stahl"|"edelstahl"|"alu"|"messing"|"kupfer"|"titan"|"abs"|"pla"|"petg"|"pa"|"holz", "notes": [kurze deutsche Sätze zu angenommenen Werten], "steps": [Schritte in Reihenfolge]}
+Format: {"name": string, "material": "stahl"|"edelstahl"|"alu"|"messing"|"kupfer"|"titan"|"abs"|"pla"|"petg"|"pa"|"holz"|"pla_plus"|"pla_cf"|"asa"|"tpu"|"pa_cf"|"pc"|"harz", "notes": [kurze deutsche Sätze zu angenommenen Werten], "steps": [Schritte in Reihenfolge]}
 Schritte ("cut": true zieht ab statt hinzuzufügen):
 {"op":"box","x":Mitte,"y":Mitte,"z":Unterkante,"w":Breite x,"d":Tiefe y,"h":Höhe z,"cut":bool}
 {"op":"cyl","x","y","z":Unterkante,"d":Durchmesser,"h":Höhe,"cut":bool,"axis":"z"|"x"|"y"} (bei axis x oder y ist x/y/z der Startpunkt der Achse und h läuft in positive Achsenrichtung)

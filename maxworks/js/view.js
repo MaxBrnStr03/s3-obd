@@ -102,7 +102,7 @@ export class View {
       g.add(new T.Mesh(geo, front)); if (this.clip) {
         // Schnittfläche: Rückseiten minus Vorderseiten im Stencil, dann Ebene füllen
         const st = (side, op) => { const m = new T.Mesh(geo.clone(), new T.MeshBasicMaterial({ side, clippingPlanes: cp, depthWrite: false, depthTest: false, colorWrite: false, stencilWrite: true, stencilFunc: T.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op })); m.renderOrder = -2; return m; };
-        const L = this.size * 3, cap = new T.Mesh(new T.PlaneGeometry(L, L), new T.MeshBasicMaterial({ color: 0xe8793a, side: T.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: T.NotEqualStencilFunc, stencilFail: T.ZeroStencilOp, stencilZFail: T.ZeroStencilOp, stencilZPass: T.ZeroStencilOp, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 40 }));
+        const L = this.size * 3, cap = new T.Mesh(new T.PlaneGeometry(L, L), new T.MeshBasicMaterial({ color: 0xd9a441, side: T.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: T.NotEqualStencilFunc, stencilFail: T.ZeroStencilOp, stencilZFail: T.ZeroStencilOp, stencilZPass: T.ZeroStencilOp, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 40 }));
         this.clip.projectPoint(this.center || this.tgt, cap.position); cap.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), this.clip.normal); cap.renderOrder = -1;
         g.add(st(T.BackSide, T.IncrementWrapStencilOp), st(T.FrontSide, T.DecrementWrapStencilOp), cap);
       }

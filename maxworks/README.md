@@ -52,3 +52,7 @@ Tests: `test/all.sh` startet alle, je vier gleichzeitig (Kernel, `v3.test.mjs`, 
 Bibliotheken in `vendor/`: three.js 0.188 (MIT), replicad 1.2.2 (MIT), replicad-opencascadejs 1.2.1 (LGPL-2.1, zwei Stellen geändert, siehe Dateikopf).
 
 Schrift in `fonts/`: Inter (OFL 1.1).
+
+## Windows-Programm
+
+`node desktop/build.mjs <arbeitsordner>` baut `MaxWorks-Setup-<version>.exe` (Electron und NSIS). Im Arbeitsordner müssen `electron-v45.8.2-win32-x64.zip` und `node_modules` mit `resedit` liegen, dazu braucht es `unzip`, `makensis` und Playwright. Mit `linux` als zweitem Argument entsteht die Linux-Fassung zum Testen. Der Installer braucht keine Administratorrechte, richtet Startmenü, Desktop-Symbol und die Endung `.maxworks` ein und ist nicht signiert.

@@ -254,7 +254,7 @@ export class SketchEditor {
     for (const id in s.ents) { const e = s.ents[id], on = this.sel.has(id) || this.st?.ids?.includes(id), hv = this.hov === id; if (e.t === 'point') { dot(s.pts[e.a], on ? C.sel : C.under, 4); continue; } line(S.poly(s, e), hv && this.tool === 'trim' ? C.err : on ? C.sel : hv ? C.hov : this.info.def.has(id) ? C.def : C.under, on || hv ? 3 : e.c ? 1.3 : 2, e.c ? [9, 4, 2, 4] : null); }
     for (const id in s.pts) { const on = this.sel.has(id) || this.st?.ids?.includes(id), hv = this.hov === id; dot(s.pts[id], on ? C.sel : hv ? C.hov : id === 'O' ? '#d63a2f' : this.info.def.has(id) ? C.def : C.under, on || hv ? 5 : 3); }
     // Beziehungssymbole
-    const cnt = {}; g.font = '600 11px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const cnt = {}; g.font = '600 11px "Segoe UI",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const c of s.cons) if (!S.isDim(c)) for (const id of (['mid', 'pol', 'poc', 'fix', 'sym'].includes(c.t) || !c.e ? c.p : c.e)) {
       const e = s.ents[id], a = e ? P(e.t === 'line' ? s.pts[e.a] : S.poly(s, e)[Math.min(20, S.poly(s, e).length - 1)]) : P(s.pts[id]), b = e?.t === 'line' ? P(s.pts[e.b]) : a, k = cnt[id] = (cnt[id] || 0) + 1, q = e?.t === 'line' ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a, x = q[0] + 13 * k, y = q[1] + 13;
       const m = this.sel.has(id); g.fillStyle = m ? C.sel : C.rel; g.fillRect(x - 6.5, y - 6.5, 13, 13); g.fillStyle = '#fff'; g.fillText(SYM[c.t] || '?', x, y + .5);
@@ -282,7 +282,7 @@ export class SketchEditor {
       if (t === 'slot') { const d = dist(a, b), u = [(b[0] - a[0]) / d, (b[1] - a[1]) / d], r = Math.abs(u[0] * (p[1] - a[1]) - u[1] * (p[0] - a[0])), w = S.angOf(a, b) + Math.PI / 2; const q = [...arc(a, r, w, Math.PI), ...arc(b, r, w + Math.PI, Math.PI)]; line([...q, q[0]], col, 2); txt = 'R ' + fmt(r); }
     }
     dot(p, c.id || c.mid || c.on ? C.sel : col, c.id ? 5 : 3.5); const q = this.P(p), tag = [c.h && '― H', c.v && '| V', c.mid && 'Mitte', c.id && 'Punkt', c.on && 'auf Kurve'].filter(Boolean).join(' '), out = [txt, tag].filter(Boolean).join('   ');
-    if (out) { g.font = '500 13px Inter,system-ui,sans-serif'; g.textAlign = 'left'; const w = g.measureText(out).width; g.fillStyle = C.tip; g.fillRect(q[0] + 16, q[1] + 14, w + 14, 22); g.fillStyle = C.tipInk; g.fillText(out, q[0] + 23, q[1] + 25.5); }
+    if (out) { g.font = '500 13px "Segoe UI",system-ui,sans-serif'; g.textAlign = 'left'; const w = g.measureText(out).width; g.fillStyle = C.tip; g.fillRect(q[0] + 16, q[1] + 14, w + 14, 22); g.fillStyle = C.tipInk; g.fillText(out, q[0] + 23, q[1] + 25.5); }
   }
   drawDim(g, c, col, C, ghost) {
     const s = this.sk, P = p => this.P(p), E = s.ents, pos = c.pos; g.strokeStyle = g.fillStyle = col; g.lineWidth = 1;
@@ -299,7 +299,7 @@ export class SketchEditor {
       const x = S.lineX(s, E[c.e[0]], E[c.e[1]]); if (!x) return; const w = c.e.map((id, i) => { const e = E[id]; return S.angOf(s.pts[c.f[i] ? e.b : e.a], s.pts[c.f[i] ? e.a : e.b]); }), r = dist(x, pos) || 1; let d = w[1] - w[0]; d = Math.atan2(Math.sin(d), Math.cos(d));
       const at = k => [x[0] + r * Math.cos(w[0] + d * k), x[1] + r * Math.sin(w[0] + d * k)]; for (let i = 0; i < 24; i++) seg(at(i / 24), at((i + 1) / 24)); arrow(at(0), at(.05)); arrow(at(1), at(.95)); suf = '°';
     } else { const e = E[c.e[0]], o = s.pts[e.o], r = S.rOf(s, e), a = S.angOf(o, pos), q = k => [o[0] + k * r * Math.cos(a), o[1] + k * r * Math.sin(a)]; if (c.t === 'dia') { seg(q(-1), pos); arrow(q(-1), q(1)); arrow(q(1), q(-1)); pre = 'Ø '; } else { seg(dist(o, pos) > r ? q(1) : pos, dist(o, pos) > r ? pos : q(1)); arrow(q(1), dist(o, pos) > r ? pos : o); pre = 'R '; } }
-    const t = (c.x ? 'Σ ' : '') + pre + fmt(c.v) + suf, q = P(pos); g.font = '500 14px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width / 2 + 4; g.fillStyle = C.paper; g.fillRect(q[0] - w, q[1] - 10, 2 * w, 20); g.fillStyle = col; g.fillText(t, q[0], q[1] + .5); if (!ghost) this.labels.push([c.id, [q[0] - w, q[1] - 11, q[0] + w, q[1] + 11]]);
+    const t = (c.x ? 'Σ ' : '') + pre + fmt(c.v) + suf, q = P(pos); g.font = '500 14px "Segoe UI",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width / 2 + 4; g.fillStyle = C.paper; g.fillRect(q[0] - w, q[1] - 10, 2 * w, 20); g.fillStyle = col; g.fillText(t, q[0], q[1] + .5); if (!ghost) this.labels.push([c.id, [q[0] - w, q[1] - 11, q[0] + w, q[1] + 11]]);
   }
 }
 const segD = (p, a, b) => { const d = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1))); return Math.hypot(a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1]); };
